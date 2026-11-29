@@ -3,7 +3,7 @@ const CFG = window.DESK_CONFIG, LS = window.localStorage, $app = document.getEle
 const QS = new URLSearchParams(location.search);
 const LOCAL = QS.get("local"), FAIL = QS.get("fail"), DELAY = +QS.get("delay") || 0;
 const S = { state: null, charts: {}, range: "LIVE", activity: null, actAll: null, actShown: 30, coins: {}, coinErr: {}, err: null, lastOk: 0, nextRetry: 0,
-  tab: "home", screen: null, stack: [], loading: true, report: null, rate: null, delayed: false, focus: null, okOnce: false, toast: null, q: "" };
+  tab: "home", screen: null, stack: [], loading: true, report: null, rate: null, delayed: false, focus: null, okOnce: false, toast: null, q: "", actFilter: "all", pushHint: null };
 const reduce = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 // ---------- helpers. Coin names come from outside: text nodes only, and only links on the FOMO host (checked in safeUrl)
@@ -149,6 +149,19 @@ function countsText(a) {
   return "";
 }
 
+function trAct(s) {
+  if (!s) return s;
+  return String(s)
+    .replace(/^Bought /, "Comprada ")
+    .replace(/^Rejected /, "Rechazada ")
+    .replace(/^Skipped /, "Omitida ")
+    .replace(/\bSkipped\b/g, "Omitida")
+    .replace(/^Stopped /, "Stop ")
+    .replace(/^Sold /, "Vendida ")
+    .replace(/ of stack\b/g, " del stack")
+    .replace(/tickets bumped to/g, "tickets subidos a")
+    .replace(/every coin will be skipped/g, "se omitirá cada moneda");
+}
 const VES = { passed: "aprobado", cleared: "despejado", bought: "comprado", sent: "enviado", sold: "vendido", killed: "descartado", rejected: "rechazado", stopped: "stop", skipped: "omitido", missed: "fallido", running: "en curso" };
 const SL = {
   "scanner.min_liquidity_usd": "Liquidez mínima $", "scanner.max_top10_pct": "Tope top 10 holders %", "scanner.max_h1_change_pct": "Cambio máx. 1 h %",
@@ -159,19 +172,23 @@ const SL = {
   "auditor.min_lp_locked_pct": "LP bloqueada/quemada mín. %", "auditor.min_pool_age_min": "Edad mín. del pool (min)",
   "auditor.max_bundled": "Límite de wallets bundled", "auditor.max_delegated_accounts": "Límite de cuentas delegadas",
   "auditor.retries": "Reintentos de fuente", "auditor.retry_wait_s": "Espera entre reintentos (s)", "auditor.max_liq_drop_pct": "Caída máx. de liquidez %",
+  "auditor.max_network_size": "Máx. wallets en una red de insiders", "auditor.max_insiders": "Máx. wallets insider (todas las redes)",
+  "auditor.max_insider_pct": "Máx. % del supply movido por redes insider", "auditor.max_churn_m5": "Máx. volumen 5 min / liquidez",
+  "auditor.max_drop_from_peak_pct": "Caída máx. desde el pico de 10 min %", "auditor.block_danger_risks": "Bloquear avisos danger de RugCheck",
   "analyst.mode": "Modo", "analyst.min_alive_6h": "Mín. alive_6h", "analyst.min_organic": "Mín. organic", "analyst.max_chase": "Máx. chase",
   "analyst.min_score": "Score mínimo", "analyst.timeout_s": "Timeout (s)", "analyst.state_max_chars": "Máx. caracteres de estado",
   "analyst.alive_volume_h1": "Reglas: volumen vivo 1 h $", "analyst.organic_buys_h1": "Reglas: compras orgánicas 1 h",
   "analyst.bundled_penalty": "Reglas: penalización bundled ×", "analyst.bundled_from": "Reglas: penalizar desde N bundled",
   "analyst.flush_drop_m5_pct": "Reglas: flush caída 5 min %", "analyst.chase_h1_pct": "Reglas: chase 1 h %",
   "executor.stack_pct": "% del stack por operación", "executor.max_pool_pct": "% máx. de la liquidez del pool",
-  "executor.min_ticket_usd": "Ticket mínimo $", "executor.below_min": "Si queda bajo el mínimo",
+  "executor.min_ticket_usd": "Ticket mínimo $", "executor.below_min": "Si queda bajo el mínimo", "executor.max_ticket_stack_pct": "% máx. del ticket sobre el stack (también si se sube)",
   "executor.recheck_liq_drop_pct": "Rechequeo: caída de liquidez %", "executor.recheck_price_up_pct": "Rechequeo: subida de precio %",
   "executor.confirm_window_min": "Ventana de confirmación (min)",
   "risk.poll_s": "Sondeo cada (s)", "risk.stop_pct": "Stop %", "risk.trail_start_pct": "Trail a partir de +%",
   "risk.trail_pct": "Trail %", "risk.timeout_h": "Timeout (h)", "risk.timeout_min_gain_pct": "Ganancia mín. al timeout %",
   "risk.confirm_window_min": "Ventana de confirmación de venta (min)", "risk.no_price_polls": "Sondeos sin precio antes de avisar",
-  "risk.backoff_s": "Espera 429 (s)",
+  "risk.backoff_s": "Espera 429 (s)", "risk.liq_drain_pct": "Salir si la liquidez cae % desde la entrada",
+  "risk.night_loss_pct": "Tope de pérdida por noche % (0 = sin tope)", "risk.max_open": "Máx. posiciones abiertas (0 = sin tope)",
   "desk.mode": "Modo", "desk.paper_start_stack": "Stack inicial PAPER $", "desk.live_stack": "Stack LIVE $",
   "desk.report_time": "Hora del informe", "desk.notifier": "Avisos", "desk.rpc_url": "URL RPC",
   "desk.push_rejects": "Avisar rechazos", "desk.fees_ref_discount": "Descuento de fees (ref)", "desk.fomo_handle": "Usuario FOMO"
@@ -255,7 +272,6 @@ async function refreshState() {
     S.charts.LIVE = Object.assign({ start: d.chart.start, hasTrades: d.chart.has_trades }, d.chart.ranges.LIVE);
     S.activity = d.activity;
     if (changed || !S.rendered) render(); else { paintErr(); paintFresh(); }
-    if (planA() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   } catch (e) {
     S.err = e.message || "offline"; S.loading = S.state ? false : S.loading; render();
   }
@@ -391,7 +407,8 @@ function freshBtn() {
 }
 function tabs() {
   const items = [["home", "Inicio"], ["agents", "Agentes"], ["activity", "Actividad"], ["account", "Cuenta"]];
-  return h("div", { class: "tabs", role: "navigation", "aria-label": "Principal" }, h("div", { class: "in" }, items.map(([k, l]) => h("button", { class: !S.screen && S.tab === k ? "on" : "", "aria-current": !S.screen && S.tab === k ? "page" : null, onclick: () => go(k) }, h("span", { html: IC[k] }), l))));
+  const nOpen = ((S.state && S.state.positions) || []).filter((p) => !p.status || p.status === "open").length;
+  return h("div", { class: "tabs", role: "navigation", "aria-label": "Principal" }, h("div", { class: "in" }, items.map(([k, l]) => h("button", { class: !S.screen && S.tab === k ? "on" : "", "aria-current": !S.screen && S.tab === k ? "page" : null, onclick: () => go(k) }, h("span", { class: "ticon" }, h("span", { html: IC[k] }), (k === "activity" && nOpen) ? h("span", { class: "tbadge", "aria-label": nOpen + " posiciones abiertas" }, String(nOpen)) : null), l))));
 }
 function go(tab) { S.tab = tab; S.screen = null; S.stack = []; window.scrollTo(0, 0); if (tab === "activity") S.due.activity = 0; render(); }
 function open(scr) { S.stack.push({ tab: S.tab, screen: S.screen, y: window.scrollY }); S.screen = scr; window.scrollTo(0, 0); if (scr.type === "auditor" || scr.type === "coin") S.due.coin = 0; if (scr.type === "report" && !S.report) loadReport(); if (scr.type === "bell" && S.state) LS.setItem("desk.seen", Math.max(0, ...S.state.pushes.map((p) => p.ts), 0)); render(); tick(); }
@@ -403,8 +420,8 @@ function actRow(r) {
   const cls = r.kind === "sold" ? "green" : r.kind === "stopped" ? "red" : r.kind === "bought" ? "" : "sec";
   return h("button", { class: "row", onclick: r.mint ? opens(r) : null },
     h("span", { class: "kind " + (r.kind || "") }),
-    h("div", { class: "grow" }, h("div", { class: "t" }, r.title), h("div", { class: "s" }, r.subtitle)),
-    h("div", { class: "v " + cls }, r.value));
+    h("div", { class: "grow" }, h("div", { class: "t" }, trAct(r.title)), h("div", { class: "s" }, trAct(r.subtitle))),
+    h("div", { class: "v " + cls }, trAct(r.value)));
 }
 function emptyBox(t) { return h("div", { class: "empty" }, t); }
 
@@ -472,6 +489,10 @@ function homeView() {
     h("div", { class: "cell" }, h("div", { class: "k" }, "Libre"), h("div", { class: "v" }, usd(st.free))),
     h("div", { class: "cell" }, h("div", { class: "k" }, "En juego"), h("div", { class: "v" }, usd(st.open_money))),
     h("div", { class: "cell" }, h("div", { class: "k" }, "Stack"), h("div", { class: "v" }, usd(st.stack)))));
+  const lim = st.risk_limits || {};
+  const lossLab = lim.night_loss_pct ? ("pérdida noche " + lim.today_pct + "% / tope −" + lim.night_loss_pct + "%") : null;
+  const openLab = lim.max_open ? ((lim.open || 0) + " / " + lim.max_open + " abiertas") : null;
+  if (lossLab || openLab) root.append(h("div", { class: "limline" }, [lossLab, openLab].filter(Boolean).join(" · ")));
   root.append(freshBtn());
   const openPos = (st.positions || []).filter((p) => !p.status || p.status === "open");
   if (openPos.length) {
@@ -549,9 +570,12 @@ function activityView() {
   const rows = S.actAll || S.activity;
   if (!rows) return h("div", null, h("h1", { class: "big" }, "Actividad"), sk(280, "margin:0 16px;border-radius:18px"));
   const root = h("div", null, h("h1", { class: "big" }, "Actividad"));
-  if (!rows.length) { root.append(h("div", { class: "card" }, emptyBox("Nada todavía esta noche"))); return root; }
-  root.append(h("div", { class: "card list" }, rows.slice(0, S.actShown).map(actRow)));
-  if (rows.length > S.actShown) root.append(h("button", { class: "more", onclick: () => { S.actShown += 30; render(); } }, "Mostrar más"));
+  const filters = [["all", "Todas"], ["bought", "Compras"], ["sold", "Ventas"], ["stopped", "Stop"], ["rejected", "Rechazos"]];
+  root.append(h("div", { class: "filters", role: "tablist", "aria-label": "Filtro de actividad" }, filters.map(([k, l]) => h("button", { class: (S.actFilter || "all") === k ? "on" : "", "aria-pressed": (S.actFilter || "all") === k, onclick: () => { S.actFilter = k; S.actShown = 30; render(); } }, l))));
+  const shown = (S.actFilter && S.actFilter !== "all") ? rows.filter((r) => r.kind === S.actFilter) : rows;
+  if (!shown.length) { root.append(h("div", { class: "card" }, emptyBox(rows.length ? "Nada en este filtro" : "Nada todavía esta noche"))); return root; }
+  root.append(h("div", { class: "card list" }, shown.slice(0, S.actShown).map(actRow)));
+  if (shown.length > S.actShown) root.append(h("button", { class: "more", onclick: () => { S.actShown += 30; render(); } }, "Mostrar más"));
   return root;
 }
 
@@ -671,7 +695,7 @@ const GROUPS = [
   ["Analyst", "analyst", ["mode", "min_alive_6h", "min_organic", "max_chase", "min_score", "timeout_s"]],
   ["Analyst (reglas)", "analyst", ["alive_volume_h1", "organic_buys_h1", "bundled_penalty", "flush_drop_m5_pct", "chase_h1_pct"]],
   ["Executor", "executor", ["stack_pct", "max_pool_pct", "min_ticket_usd", "below_min", "recheck_liq_drop_pct", "recheck_price_up_pct", "confirm_window_min"]],
-  ["Risk", "risk", ["poll_s", "stop_pct", "trail_start_pct", "trail_pct", "timeout_h", "timeout_min_gain_pct", "confirm_window_min"]],
+  ["Risk", "risk", ["poll_s", "stop_pct", "trail_start_pct", "trail_pct", "timeout_h", "timeout_min_gain_pct", "confirm_window_min", "night_loss_pct", "max_open"]],
   ["Desk", "desk", ["paper_start_stack", "report_time", "notifier", "rpc_url", "push_rejects", "fees_ref_discount", "fomo_handle"]],
 ];
 function settingRow(key, m) {
@@ -708,11 +732,29 @@ function accountView() {
     h("a", { class: "row", href: ac.profile_url }, h("span", null, "Tu perfil de FOMO"), h("span", { class: "sec" }, "@" + ac.fomo_handle + " ›")),
     h("button", { class: "row", onclick: async () => { const u = ac.signup_url; if (navigator.share) { try { await navigator.share({ url: u, title: "FOMO" }); } catch (_) {} } else { try { await navigator.clipboard.writeText(u); } catch (_) {} toast("Enlace copiado"); } } }, h("span", null, "Invitar a un amigo"), h("span", { class: "sec" }, "Compartir ›")),
     h("button", { class: "row", onclick: () => open({ type: "report" }) }, h("span", null, "Último informe de la mañana"), h("span", { class: "sec" }, "›"))));
-  root.append(h("div", { class: "card" },
-    h("div", { class: "row" }, h("span", null, "Telegram"), h("span", { class: "v " + (ac.telegram.connected ? "green" : "red") }, ac.telegram.connected ? "conectado" : "no conectado")),
-    h("button", { class: "row", onclick: async () => { if (!can) { toast("Envía el aviso de prueba en Telegram"); return; } const r = await api("push", { test: true }); toast(r.j.sent ? "Aviso de prueba enviado" : "El aviso ha fallado"); } }, h("span", null, "Enviar aviso de prueba"), h("span", { class: "sec" }, can ? "›" : "por Telegram")),
-    h("div", { class: "row" }, h("span", null, "Avisos web"), h("span", { class: "sec" }, ac.web_push ? "activos" : "off · en este montaje solo Telegram"))));
-  if (st.ticket_note) root.append(h("div", { class: "foot" }, st.ticket_note));
+  const nDev = ac.web_push_devices || 0;
+  const pushStatus = nDev ? ("activos · " + nDev + (nDev === 1 ? " teléfono" : " teléfonos")) : (pushSupported() ? "este teléfono aún no está registrado" : "este navegador no los admite");
+  const pushKids = [
+    h("div", { class: "row" }, h("span", null, "Telegram"), h("span", { class: "v " + (ac.telegram && ac.telegram.connected ? "green" : "red") }, ac.telegram && ac.telegram.connected ? "conectado" : "no conectado")),
+    h("button", { class: "row", onclick: async () => { if (!can) { toast("Envía test push en Telegram"); return; } const r = await api("push", { test: true }); toast(r.j.sent ? "Aviso de prueba enviado" : "El aviso ha fallado"); } }, h("span", null, "Enviar aviso de prueba"), h("span", { class: "sec" }, can ? "›" : "por Telegram")),
+    h("div", { class: "row" }, h("span", null, "Avisos web"), h("span", { class: "sec" }, pushStatus)),
+    h("button", { class: "row", onclick: () => enablePush() }, h("span", null, nDev ? "Registrar de nuevo este teléfono" : "Activar avisos en este teléfono"), h("span", { class: "sec" }, "›"))
+  ];
+  if (S.pushHint) {
+    const tg = document.createElement("a");
+    tg.className = "row"; tg.href = "https://t.me/Hodei_desk_bot"; tg.target = "_blank"; tg.rel = "noopener"; tg.textContent = "Abrir el bot en Telegram ›";
+    pushKids.push(h("div", { class: "pushhint" },
+      h("div", { class: "t" }, "Código copiado"),
+      h("div", { class: "s" }, "Ábrelo en Telegram (@Hodei_desk_bot) y envía el mensaje pegado (empieza por /avisos). Luego escribe test push para comprobar."),
+      tg));
+  }
+  const lim = st.risk_limits || {};
+  pushKids.push(
+    h("div", { class: "row" }, h("span", null, "Tope de pérdida por noche"), h("span", { class: "sec" }, lim.night_loss_pct ? ("−" + lim.night_loss_pct + "% (hoy " + (lim.today_pct >= 0 ? "+" : "") + lim.today_pct + "%)") : "sin tope · en Telegram: set night loss to 15")),
+    h("div", { class: "row" }, h("span", null, "Máx. posiciones abiertas"), h("span", { class: "sec" }, lim.max_open ? (String(lim.open || 0) + " / " + lim.max_open) : "sin tope · en Telegram: set max open to 3"))
+  );
+  root.append(h("div", { class: "card" }, pushKids));
+  if (st.ticket_note) root.append(h("div", { class: "foot" }, trAct(st.ticket_note)));
   root.append(h("div", { class: "shrow" }, h("h2", null, "Ajustes")));
   if (!can) root.append(h("div", { class: "foot", style: "margin-top:-6px" }, "Solo lectura en este montaje. Cambia los ajustes en Telegram, p. ej. set stop to -8%."));
   const shown = new Set();
@@ -793,3 +835,43 @@ if (!S.screen && S.tab === "activity") loadActivity();
 if (FAIL) setTimeout(refreshState, 1200);
 // auditor without ?coin=: pick the latest audited coin once the state arrives
 (function pick() { if (S.screen && S.screen.type === "auditor" && !S.screen.mint) { const iv = setInterval(() => { if (S.state) { clearInterval(iv); const a = S.state.agents.find((x) => x.name === "auditor"); const m = a && a.card.current && a.card.current.mint; if (m) { S.screen.mint = m; loadCoin(m); } else render(); } }, 300); } })();
+
+
+// ---------- web push (plan B registers the subscription via Telegram so the API stays off the public internet)
+function pushSupported() {
+  return !!(window.isSecureContext && navigator.serviceWorker && window.PushManager && window.Notification);
+}
+function b64urlToBytes(s) {
+  const pad = s + "=".repeat((4 - s.length % 4) % 4);
+  const raw = atob(pad.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function enablePush() {
+  if (!pushSupported()) { toast("Este navegador no admite avisos web"); return; }
+  try {
+    const reg = await navigator.serviceWorker.register("./sw.js");
+    await navigator.serviceWorker.ready;
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { toast("Permiso denegado. Activa las notificaciones de Chrome para este sitio."); return; }
+    const pub = (await (await fetch("vapid_public.txt", { cache: "no-store" })).text()).trim();
+    if (!pub || pub.length < 20) { toast("Falta la clave pública de avisos"); return; }
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(pub) });
+    const json = sub.toJSON();
+    if (planA()) {
+      const r = await api("push", { subscription: json });
+      if (r && r.j && r.j.ok) { toast("Avisos web activos"); S.pushHint = null; render(); }
+      else toast("No se ha podido registrar en el servidor");
+      return;
+    }
+    const payload = "/avisos " + btoa(unescape(encodeURIComponent(JSON.stringify(json)))).replace(/=+$/, "");
+    try { await navigator.clipboard.writeText(payload); } catch (_) {}
+    S.pushHint = true;
+    toast("Código copiado. Pégalo en el bot de Telegram");
+    render();
+  } catch (err) {
+    toast("No se han podido activar los avisos");
+  }
+}
+if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("./sw.js").catch(() => {});
