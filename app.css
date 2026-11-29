@@ -148,3 +148,25 @@ details.card>summary::after{content:"";width:8px;height:8px;border-right:2px sol
 details.card[open]>summary::after{transform:rotate(225deg)}
 details.card>summary{border-bottom:0}
 details.card[open]>summary{border-bottom:.5px solid var(--sep)}
+
+/* live workers strip + agent cards */
+.wstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 16px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.wstrip::-webkit-scrollbar{display:none}
+.wchip{flex:0 0 auto;scroll-snap-align:start;min-width:132px;max-width:168px;background:var(--c1);border-radius:16px;padding:10px 12px 11px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.wchip .wn{font-size:14px;font-weight:700}
+.wchip .wd{font-size:12px;color:var(--sec);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wchip .st{width:8px;height:8px;border-radius:50%;background:var(--green);margin-bottom:2px}
+.wchip .st.paused,.wchip.paused .st{background:var(--orange)}
+.wchip .st.stalled,.wchip.stalled .st{background:var(--red)}
+.stpill{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;font-size:11px;font-weight:700;letter-spacing:.02em;background:rgba(0,211,90,.16);color:var(--green)}
+.stpill.paused{background:rgba(255,159,10,.18);color:var(--orange)}
+.stpill.stalled{background:rgba(255,69,58,.18);color:var(--red)}
+.doing{font-size:15px;line-height:1.35;padding:2px 16px 10px;color:var(--tx)}
+.cnts{font-size:13px;color:var(--sec);padding:0 16px 10px}
+.watch .row{min-height:48px}
+.layers-mini{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:0 16px 10px}
+.layers-mini i{height:8px;border-radius:4px;background:var(--c2);display:block}
+.layers-mini i.p{background:var(--green)}.layers-mini i.f{background:var(--red)}.layers-mini i.r{background:var(--cyan);animation:pulse 1.2s ease-in-out infinite}
+.strat{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px}
+.strat .pill{height:24px;font-size:11px;font-weight:600;background:var(--c2);color:var(--sec)}
+.hb{font-size:12px;color:var(--ter);font-weight:500}

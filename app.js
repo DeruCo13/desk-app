@@ -43,7 +43,112 @@ const IC = {
   bell: '<svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>',
 };
-const AGENT = { scanner: ["Scanner", "#64d2ff"], auditor: ["Auditor", "#0a84ff"], analyst: ["Analyst", "#ffd60a"], executor: ["Executor", "#00d35a"], risk: ["Risk", "#ff6b9a"] };
+const AGENT = {
+  scanner: ["Tank", "Scanner", "#64d2ff"], auditor: ["Oracle", "Auditor", "#0a84ff"],
+  analyst: ["Morpheus", "Analyst", "#ffd60a"], executor: ["Trinity", "Executor", "#00d35a"],
+  risk: ["Seraph", "Risk", "#ff6b9a"], shadow: ["Shadow", "estrategias", "#bf5af2"],
+  publisher: ["Publisher", "datos", "#8e8e93"]
+};
+const STATUS_L = { active: "en marcha", paused: "pausado", stalled: "colgado" };
+function workersOf(st) { return (st && st.workers && st.workers.length ? st.workers : (st && st.agents) || []) || []; }
+function nowTs() { return (S.state && S.state.ts) || (Date.now() / 1000); }
+function ago(ts, now) {
+  if (ts == null) return "";
+  const s = Math.max(0, Math.round((now != null ? now : nowTs()) - ts));
+  if (s < 10) return "ahora";
+  if (s < 60) return "hace " + s + " s";
+  if (s < 3600) return "hace " + Math.floor(s / 60) + " min";
+  if (s < 86400) return "hace " + Math.floor(s / 3600) + " h";
+  return "hace " + Math.floor(s / 86400) + " d";
+}
+function workerStatus(a) {
+  if (a.paused) return "paused";
+  if (!a.heartbeat || (nowTs() - a.heartbeat) > 120) return "stalled";
+  return "active";
+}
+function nickOf(n) { return (AGENT[n] || [n, n, "#fff"])[0]; }
+function fnOf(n) { return (AGENT[n] || [n, n, "#fff"])[1]; }
+function colOf(n) { return (AGENT[n] || [n, n, "#fff"])[2]; }
+function fullName(n) { const a = nickOf(n), b = fnOf(n); return a === b ? a : a + " · " + b; }
+function shortId(s) { return (s || "").split("_")[0]; }
+function chipText(a) {
+  const c = a.card || {}, n = a.name, st = workerStatus(a);
+  if (st === "paused") return "pausado";
+  if (st === "stalled") return "colgado";
+  if (n === "scanner") return (c.waiting && c.waiting.length ? c.waiting.length + " en sala" : "escuchando");
+  if (n === "auditor") return c.running ? "desmontando" : ((c.current && c.current.name) || ((c.count || 0) + " hoy"));
+  if (n === "analyst") return c.ring ? ("score " + c.ring.score) : "a la espera";
+  if (n === "executor") return (c.bar && c.bar.status === "executing") ? "ejecutando" : (c.last ? usd(c.last.size) : "a la espera");
+  if (n === "risk") return (c.count ? c.count + " abiertas" : "en espera");
+  if (n === "shadow") return c.open ? c.open + " abiertas" : "en sombra";
+  if (n === "publisher") return c.error ? "error" : "al día";
+  return STATUS_L[st];
+}
+function doingText(a) {
+  const c = a.card || {}, n = a.name, st = workerStatus(a);
+  if (st === "paused") return n === "shadow" && c.enabled === false ? "Motor apagado" : "Pausado";
+  if (st === "stalled") return "Sin pulso desde " + (a.heartbeat ? ago(a.heartbeat) : "nunca");
+  if (n === "scanner") {
+    const w = c.waiting || [];
+    if (w.length) return "Revisando " + w.length + " en sala: " + w.slice(0, 3).map((x) => x.name).join(", ") + (w.length > 3 ? "…" : "");
+    return c.ws === false ? "Websocket desconectado" : "Escuchando graduaciones";
+  }
+  if (n === "auditor") {
+    const cur = c.current;
+    if (c.running && cur) return "Desmontando " + (cur.name || "una moneda") + "…";
+    if (cur) return (cur.name || "Moneda") + " · " + (cur.status === "passed" || cur.status === "cleared" ? "despejada 8/8" : (cur.reason || cur.status || ""));
+    return "A la espera";
+  }
+  if (n === "analyst") {
+    const r = c.ring;
+    if (!r) return "A la espera · modo " + (c.mode || "—");
+    return (r.name || "Moneda") + " · score " + r.score + (r.status === "pass" ? " · pasa" : " · no") + (r.reason ? " · " + r.reason : "");
+  }
+  if (n === "executor") {
+    const b = c.bar, l = c.last;
+    if (b && b.status === "executing") return "Ejecutando " + (b.name || "ticket") + "…";
+    if (l) return "Último ticket: " + (l.name ? l.name + " · " : "") + usd(l.size) + " (" + Math.round(l.pct) + " %)";
+    return "Esperando una señal";
+  }
+  if (n === "risk") {
+    const w = (c.watching && c.watching.length ? c.watching : (S.state && S.state.positions) || []).filter((p) => !p.status || p.status === "open");
+    if (w.length) return "Vigilando " + w.map((p) => p.name + " " + sgn(p.pct, 1)).join(" · ");
+    return c.last_exit ? "Nada abierta · última: " + c.last_exit : "Nada que vigilar";
+  }
+  if (n === "shadow") {
+    const pnl = c.pnl_today || 0;
+    if (c.open) return c.open + " hipotéticas abiertas · P&L hoy " + chg(pnl);
+    return "Siguiendo " + (c.tracked || 0) + " monedas · P&L hoy " + chg(pnl);
+  }
+  if (n === "publisher") {
+    if (c.error) return "Error al publicar: " + c.error;
+    if (c.lag_s != null) return "Último envío hace " + (c.lag_s < 60 ? c.lag_s + " s" : Math.floor(c.lag_s / 60) + " min") + " · " + (c.commits || 0) + " commits";
+    return (c.commits || 0) + " commits";
+  }
+  return "";
+}
+function workStrip() {
+  const list = workersOf(S.state);
+  return h("div", { class: "wstrip", id: "wstrip" }, list.map((a) => {
+    const st = workerStatus(a);
+    return h("button", { class: "wchip " + st, onclick: () => { S.focus = a.name; go("agents"); } },
+      h("span", { class: "st " + st }),
+      h("span", { class: "wn", style: "color:" + colOf(a.name) }, nickOf(a.name)),
+      h("span", { class: "wd" }, chipText(a)));
+  }));
+}
+function countsText(a) {
+  const c = a.card || {}, n = a.name;
+  if (n === "scanner") return (c.count || 0) + " pools hoy" + (c.passed != null ? " · " + c.passed + " pasaron · " + (c.killed || 0) + " descartadas" : "") + (c.room ? " · " + c.room + " en sala" : "");
+  if (n === "auditor") return (c.count || 0) + " desmontadas · " + (c.rejected || 0) + " rechazadas";
+  if (n === "analyst") return (c.count || 0) + " puntuadas hoy · modo " + (c.mode || "—");
+  if (n === "executor") return (c.count || 0) + " operaciones hoy";
+  if (n === "risk") return (c.count || 0) + " abiertas · stop -" + (c.stop_pct != null ? c.stop_pct : "?") + "% · trail " + (c.trail_pct != null ? c.trail_pct : "?") + "%";
+  if (n === "shadow") return (c.open || 0) + " abiertas · " + (c.closed_today || 0) + " cerradas hoy · P&L " + chg(c.pnl_today || 0);
+  if (n === "publisher") return (c.commits || 0) + " commits" + (c.deferred ? " · " + c.deferred + " diferidos" : "");
+  return "";
+}
+
 const VES = { passed: "aprobado", cleared: "despejado", bought: "comprado", sent: "enviado", sold: "vendido", killed: "descartado", rejected: "rechazado", stopped: "stop", skipped: "omitido", missed: "fallido", running: "en curso" };
 const SL = {
   "scanner.min_liquidity_usd": "Liquidez mínima $", "scanner.max_top10_pct": "Tope top 10 holders %", "scanner.max_h1_change_pct": "Cambio máx. 1 h %",
@@ -305,7 +410,7 @@ function emptyBox(t) { return h("div", { class: "empty" }, t); }
 
 // ---------- HOME
 function agentCard(a) {
-  const [nm, col] = AGENT[a.name], c = a.card, run = !a.paused;
+  const nm = fullName(a.name), col = colOf(a.name), c = a.card, run = !a.paused;
   const hd = h("div", { class: "hd" }, h("span", { style: "color:" + col }, nm), h("span", { class: "st" + (run ? "" : " off"), title: run ? "en marcha" : "pausado" }));
   const card = h("button", { class: "ac", onclick: () => { S.focus = a.name; go("agents"); } }, hd);
   const body = h("div", { class: "body" }), foot = h("div", { class: "ft" });
@@ -373,8 +478,9 @@ function homeView() {
     root.append(h("div", { class: "shrow" }, h("h2", null, openPos.length === 1 ? "Posición abierta" : "Posiciones abiertas")));
     root.append(h("div", { class: "card list poslist" }, openPos.map(posRow)));
   }
-  const run = st.agents.filter((a) => !a.paused).length;
-  root.append(h("h2", { class: "sh" }, "Agentes · " + run + " en marcha"), h("div", { class: "car", id: "car" }, st.agents.map(agentCard)));
+  const ws = workersOf(st);
+  const run = ws.filter((a) => workerStatus(a) === "active").length;
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Agentes · " + run + " en marcha"), h("button", { onclick: () => go("agents") }, "Ver")), workStrip());
   root.append(h("div", { class: "shrow" }, h("h2", null, "Actividad"), h("button", { onclick: () => go("activity") }, "Ver todo")));
   root.append(S.activity && S.activity.length ? h("div", { class: "card list" }, S.activity.slice(0, 5).map(actRow)) : h("div", { class: "card" }, emptyBox("Nada todavía esta noche")));
   return root;
@@ -382,25 +488,59 @@ function homeView() {
 
 // ---------- AGENTS
 const VCOL = { passed: "green", cleared: "green", bought: "green", sent: "green", sold: "green", killed: "red", rejected: "red", stopped: "red", skipped: "red", missed: "red", running: "sec" };
+function liveCard(a) {
+  const c = a.card || {}, st = workerStatus(a), canCore = ["scanner", "auditor", "analyst", "executor", "risk"].includes(a.name);
+  const locked = a.locked, can = writable() && !locked && canCore;
+  const sw = canCore ? h("button", { class: "swbox", "aria-label": (st !== "paused" ? "Pausar " : "Reanudar ") + fullName(a.name), disabled: !can, onclick: async () => { if (!can) return; const r = await api("agents/" + a.name + "/" + (a.paused ? "resume" : "pause")); if (!r.ok) toast(r.j.reply || "No permitido"); refreshState(); } }, h("span", { class: "sw" + (a.paused ? "" : " on"), disabled: !can })) : h("span", { class: "hb" }, a.heartbeat ? ago(a.heartbeat) : "");
+  const box = h("div", { class: "ag", id: "ag-" + a.name },
+    h("div", { class: "top" }, h("span", { class: "st " + st, style: "width:10px;height:10px;border-radius:50%;background:" + (st === "active" ? "var(--green)" : st === "paused" ? "var(--orange)" : "var(--red)") }),
+      h("span", { class: "nm", style: "color:" + colOf(a.name) }, fullName(a.name)),
+      h("span", { class: "stpill " + st }, STATUS_L[st]), sw));
+  box.append(h("div", { class: "doing" }, doingText(a)));
+  box.append(h("div", { class: "cnts" }, countsText(a) + (locked ? " · bloqueado mientras hay una posición abierta" : (!can && canCore && !locked ? " · pausa desde Telegram: pause " + a.name : ""))));
+  if (a.name === "auditor" && c.current && c.current.layers) {
+    const ls = c.current.layers;
+    box.append(h("div", { class: "layers-mini" }, [...Array(8)].map((_, i) => h("i", { class: ls[i] && ls[i].pass === true ? "p" : ls[i] && ls[i].pass === false ? "f" : (c.running && ls.findIndex((x) => x.pass == null) === i ? "r" : "") }))));
+  }
+  if (a.name === "risk") {
+    const w = (c.watching && c.watching.length ? c.watching : (S.state && S.state.positions) || []).filter((p) => !p.status || p.status === "open");
+    if (w.length) box.append(h("div", { class: "card list watch", style: "margin:0 16px 10px" }, w.map((p) => h("button", { class: "row pos " + (p.pct >= 0 ? "up" : "down"), onclick: p.mint ? () => open({ type: "coin", mint: p.mint }) : null },
+      h("div", { class: "grow" }, h("div", { class: "t" }, p.name), h("div", { class: "s" }, usd(p.size) + (p.trail_active ? " · trail" : " · stop"))),
+      h("div", { class: "pnl " + (p.pct >= 0 ? "green" : "red") }, sgn(p.pct, 1))))));
+  }
+  if (a.name === "shadow") {
+    if (c.by_strategy && c.by_strategy.length) {
+      box.append(h("div", { class: "strat" }, c.by_strategy.map((s) => h("span", { class: "pill" }, shortId(s.id) + " " + (s.open ? s.open + " ab." : chg(s.pnl || 0))))));
+    }
+    if (c.open_trades && c.open_trades.length) {
+      box.append(h("div", { class: "card list watch", style: "margin:0 16px 10px" }, c.open_trades.map((tr) => h("button", { class: "row pos " + (tr.mark_pct == null ? "" : tr.mark_pct >= 0 ? "up" : "down"), onclick: tr.mint ? () => open({ type: "coin", mint: tr.mint }) : null },
+        h("div", { class: "grow" }, h("div", { class: "t" }, tr.name || "Moneda"), h("div", { class: "s" }, shortId(tr.strategy) + " · " + tr.track + " · " + (tr.status === "pending" ? "pendiente" : tr.status === "exiting" ? "saliendo" : "abierta"))),
+        h("div", { class: "pnl " + (tr.mark_pct == null ? "sec" : tr.mark_pct >= 0 ? "green" : "red") }, tr.mark_pct == null ? "—" : sgn(tr.mark_pct, 1))))));
+    }
+  }
+  if (a.name === "scanner" && c.waiting && c.waiting.length) {
+    box.append(h("div", { class: "card list watch", style: "margin:0 16px 10px" }, c.waiting.map((w) => h("button", { class: "row", onclick: w.mint ? () => open({ type: "coin", mint: w.mint }) : null },
+      h("div", { class: "grow" }, h("div", { class: "t" }, w.name)), h("span", { class: "sec" }, w.age_min != null ? w.age_min + " min" : "")))));
+  }
+  const dec = h("div", { class: "dec" });
+  const rows = a.decisions || [];
+  if (!rows.length) {
+    const empty = { scanner: "Escuchando graduaciones", auditor: "Ninguna moneda desmontada aún", analyst: "Nada puntuado aún", executor: "Sin señales aún", risk: "Nada que vigilar aún", shadow: "Aún no hay operaciones en sombra", publisher: "Sin envíos que mostrar" }[a.name] || "Sin actividad aún";
+    dec.append(h("div", { class: "empty", style: "padding:16px" }, empty));
+  } else {
+    rows.slice(0, 8).forEach((d) => dec.append(h("div", { class: "r" }, h("span", { class: "ter", style: "font-size:13px" }, d.ts ? ago(d.ts) : d.time),
+      h("div", { class: "c" }, d.link ? h("a", { href: d.link }, d.name) : h("span", null, d.name || ""), " ", h("span", null, d.reason)), h("span", { class: "vd " + (VCOL[d.verdict] || "") }, VES[d.verdict] || d.verdict))));
+  }
+  box.append(dec);
+  if (canCore) box.append(h("div", { style: "padding:6px 16px 10px" }, h("button", { class: "btn small", onclick: () => { S.focus = "set-" + a.name; go("account"); } }, "Ajustes")));
+  return box;
+}
 function agentsView() {
   const st = S.state;
   if (!st) return h("div", null, h("h1", { class: "big" }, "Agentes"), [...Array(3)].map(() => sk(190, "margin:0 16px 12px;border-radius:18px")));
+  const list = workersOf(st);
   const root = h("div", null, h("h1", { class: "big" }, "Agentes"));
-  st.agents.forEach((a) => {
-    const [nm, col] = AGENT[a.name], c = a.card, run = !a.paused;
-    const cnt = { scanner: c.count + " pools hoy", auditor: c.count + " desmontadas · " + c.rejected + " rechazadas", analyst: c.count + " puntuadas hoy", executor: c.count + " operaciones hoy", risk: c.count + " abiertas" }[a.name];
-    const locked = a.locked, can = writable() && !locked;
-    const sw = h("button", { class: "swbox", "aria-label": (run ? "Pausar " : "Reanudar ") + nm, disabled: !can, onclick: async () => { if (!can) return; const r = await api("agents/" + a.name + "/" + (run ? "pause" : "resume")); if (!r.ok) toast(r.j.reply || "No permitido"); refreshState(); } }, h("span", { class: "sw" + (run ? " on" : ""), disabled: !can }));
-    const box = h("div", { class: "ag", id: "ag-" + a.name },
-      h("div", { class: "top" }, h("span", { class: "st", style: "width:10px;height:10px;border-radius:50%;background:" + (run ? "var(--green)" : "var(--ter)") }), h("span", { class: "nm", style: "color:" + col }, nm), h("span", { class: "sec", style: "font-size:14px" }, run ? "en marcha" : "pausado"), sw),
-      h("div", { class: "cnt" }, cnt + (locked ? " · bloqueado mientras hay una posición abierta" : (!can && !locked ? " · pausa desde Telegram: pause " + nm : ""))));
-    const dec = h("div", { class: "dec" });
-    if (!a.decisions.length) dec.append(h("div", { class: "empty", style: "padding:16px" }, { scanner: "Escuchando graduaciones", auditor: "Ninguna moneda desmontada aún", analyst: "Nada puntuado aún", executor: "Sin señales aún", risk: "Nada que vigilar aún" }[a.name]));
-    a.decisions.forEach((d) => dec.append(h("div", { class: "r" }, h("span", { class: "ter", style: "font-size:13px" }, d.time),
-      h("div", { class: "c" }, h("a", { href: d.link }, d.name), " ", h("span", null, d.reason)), h("span", { class: "vd " + (VCOL[d.verdict] || "") }, VES[d.verdict] || d.verdict))));
-    box.append(dec, h("div", { style: "padding:6px 16px 10px" }, h("button", { class: "btn small", onclick: () => { S.focus = "set-" + a.name; go("account"); } }, "Ajustes")));
-    root.append(box);
-  });
+  list.forEach((a) => root.append(liveCard(a)));
   return root;
 }
 
