@@ -9,6 +9,7 @@ const reduce = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion
 // ---------- helpers. Coin names come from outside: text nodes only, and only links on the FOMO host (checked in safeUrl)
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
+  if (tag === "button" && !(attrs && Object.prototype.hasOwnProperty.call(attrs, "type"))) e.setAttribute("type", "button");
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "class") e.className = v;
@@ -20,12 +21,19 @@ function h(tag, attrs, ...kids) {
   for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
   return e;
 }
-const usd = (v, d = 2) => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const usd = (v, d = 2) => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
+const chg = (v, d = 2) => (v >= 0 ? "+" : "-") + usd(Math.abs(v), d).replace(/^-/, "");
 const sgn = (v, d = 2) => (v >= 0 ? "+" : "") + v.toFixed(d) + "%";
 const hm = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
-const fmtP = (p) => p == null ? "n/a" : p >= 1 ? "$" + p.toFixed(3) : p >= 0.01 ? "$" + p.toFixed(5) : "$" + p.toPrecision(3);
-const big = (v) => v == null ? "n/a" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "K" : "$" + Math.round(v);
-const age = (m) => m == null ? "" : m >= 60 ? Math.floor(m / 60) + "h old" : Math.max(0, m) + "m old";
+const fmtP = (p) => p == null ? "n/d" : p >= 1 ? "$" + p.toFixed(3) : p >= 0.01 ? "$" + p.toFixed(5) : "$" + p.toPrecision(3);
+const big = (v) => v == null ? "n/d" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "K" : "$" + Math.round(v);
+const age = (m) => m == null ? "" : m >= 60 ? Math.floor(m / 60) + " h" : Math.max(0, Math.round(m)) + " min";
+function ageOf(doc) {
+  if (!doc || doc.age_min == null) return "";
+  let m = +doc.age_min;
+  if (doc.ts) m += (Date.now() / 1000 - doc.ts) / 60;
+  return age(m);
+}
 const IC = {
   home: '<svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/></svg>',
   agents: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>',
@@ -36,7 +44,33 @@ const IC = {
   back: '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>',
 };
 const AGENT = { scanner: ["Scanner", "#64d2ff"], auditor: ["Auditor", "#0a84ff"], analyst: ["Analyst", "#ffd60a"], executor: ["Executor", "#00d35a"], risk: ["Risk", "#ff6b9a"] };
-const ago1 = (a) => a; // placeholder for symmetry
+const VES = { passed: "aprobado", cleared: "despejado", bought: "comprado", sent: "enviado", sold: "vendido", killed: "descartado", rejected: "rechazado", stopped: "stop", skipped: "omitido", missed: "fallido", running: "en curso" };
+const SL = {
+  "scanner.min_liquidity_usd": "Liquidez mínima $", "scanner.max_top10_pct": "Tope top 10 holders %", "scanner.max_h1_change_pct": "Cambio máx. 1 h %",
+  "scanner.poll_s": "Sondeo cada (s)", "scanner.min_pool_age_min": "Edad mín. del pool (min)", "scanner.max_wait_min": "Espera máx. en sala (min)",
+  "scanner.runner_h24_pct": "Runner = cambio 24 h %", "scanner.ws_silence_s": "Reconectar tras silencio (s)", "scanner.max_requests_per_min": "Máx. peticiones DexScreener/min",
+  "scanner.ds_429_wait_s": "Espera DexScreener 429 (s)",
+  "auditor.enabled": "Activado", "auditor.max_dev_pct": "Tope del dev %", "auditor.max_top10_pct": "Tope top 10 holders %",
+  "auditor.min_lp_locked_pct": "LP bloqueada/quemada mín. %", "auditor.min_pool_age_min": "Edad mín. del pool (min)",
+  "auditor.max_bundled": "Límite de wallets bundled", "auditor.max_delegated_accounts": "Límite de cuentas delegadas",
+  "auditor.retries": "Reintentos de fuente", "auditor.retry_wait_s": "Espera entre reintentos (s)", "auditor.max_liq_drop_pct": "Caída máx. de liquidez %",
+  "analyst.mode": "Modo", "analyst.min_alive_6h": "Mín. alive_6h", "analyst.min_organic": "Mín. organic", "analyst.max_chase": "Máx. chase",
+  "analyst.min_score": "Score mínimo", "analyst.timeout_s": "Timeout (s)", "analyst.state_max_chars": "Máx. caracteres de estado",
+  "analyst.alive_volume_h1": "Reglas: volumen vivo 1 h $", "analyst.organic_buys_h1": "Reglas: compras orgánicas 1 h",
+  "analyst.bundled_penalty": "Reglas: penalización bundled ×", "analyst.bundled_from": "Reglas: penalizar desde N bundled",
+  "analyst.flush_drop_m5_pct": "Reglas: flush caída 5 min %", "analyst.chase_h1_pct": "Reglas: chase 1 h %",
+  "executor.stack_pct": "% del stack por operación", "executor.max_pool_pct": "% máx. de la liquidez del pool",
+  "executor.min_ticket_usd": "Ticket mínimo $", "executor.below_min": "Si queda bajo el mínimo",
+  "executor.recheck_liq_drop_pct": "Rechequeo: caída de liquidez %", "executor.recheck_price_up_pct": "Rechequeo: subida de precio %",
+  "executor.confirm_window_min": "Ventana de confirmación (min)",
+  "risk.poll_s": "Sondeo cada (s)", "risk.stop_pct": "Stop %", "risk.trail_start_pct": "Trail a partir de +%",
+  "risk.trail_pct": "Trail %", "risk.timeout_h": "Timeout (h)", "risk.timeout_min_gain_pct": "Ganancia mín. al timeout %",
+  "risk.confirm_window_min": "Ventana de confirmación de venta (min)", "risk.no_price_polls": "Sondeos sin precio antes de avisar",
+  "risk.backoff_s": "Espera 429 (s)",
+  "desk.mode": "Modo", "desk.paper_start_stack": "Stack inicial PAPER $", "desk.live_stack": "Stack LIVE $",
+  "desk.report_time": "Hora del informe", "desk.notifier": "Avisos", "desk.rpc_url": "URL RPC",
+  "desk.push_rejects": "Avisar rechazos", "desk.fees_ref_discount": "Descuento de fees (ref)", "desk.fomo_handle": "Usuario FOMO"
+};
 
 // ---------- credentials: the fragment is stored, then removed from the address bar
 (function readHash() {
@@ -115,7 +149,7 @@ async function refreshState() {
     S.state = d; S.okOnce = true; S.err = null; S.lastOk = Date.now(); S.loading = false;
     S.charts.LIVE = Object.assign({ start: d.chart.start, hasTrades: d.chart.has_trades }, d.chart.ranges.LIVE);
     S.activity = d.activity;
-    if (changed || !S.rendered) render(); else paintErr();
+    if (changed || !S.rendered) render(); else { paintErr(); paintFresh(); }
     if (planA() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   } catch (e) {
     S.err = e.message || "offline"; S.loading = S.state ? false : S.loading; render();
@@ -146,7 +180,11 @@ async function loadReport() {
   render();
 }
 const fast = () => !!LS.getItem("desk.gh") || planA();
-const stateEvery = () => (fast() ? CFG.pollFastMs : CFG.pollMs) * (S.screen && (S.screen.type === "coin") ? 3 : 1);
+const stateEvery = () => {
+  // Plan B stays at 65 s while visible (GitHub anonymous cap). Background: 3 min, refresh on focus.
+  if (document.hidden) return fast() ? CFG.pollFastMs * 2 : Math.max(CFG.pollMs, 180000);
+  return fast() ? CFG.pollFastMs : CFG.pollMs;
+};
 S.due = { state: 0, chart: 0, activity: 0, coin: 0 };
 function tick() {
   const now = Date.now();
@@ -154,7 +192,7 @@ function tick() {
   if (!S.screen && S.tab === "home" && S.range !== "LIVE" && S.due.chart <= now) { S.due.chart = now + 1e9; loadRange(S.range); }
   if (!S.screen && S.tab === "activity" && S.due.activity <= now) { S.due.activity = now + 1e9; loadActivity(); }
   if (S.screen && (S.screen.type === "coin" || S.screen.type === "auditor") && S.screen.mint && S.due.coin <= now) { S.due.coin = now + 1e9; loadCoin(S.screen.mint); }
-  paintErr();
+  paintErr(); paintFresh();
 }
 
 // ---------- odometer: each changed digit rolls 600ms ease-out, 30ms stagger right to left
@@ -192,28 +230,63 @@ function nav() {
   const handle = (st && st.account && st.account.fomo_handle) || "";
   const unread = st && st.pushes && st.pushes.some((p) => p.ts > +(LS.getItem("desk.seen") || 0));
   if (sub) {
-    const title = { coin: "", auditor: "Auditor", search: "Search", bell: "Notifications", report: "Morning report" }[S.screen.type];
-    return h("div", { class: "nav" }, h("div", { class: "l" }, h("button", { class: "ib", "aria-label": "Back", html: IC.back, onclick: back })),
+    const title = { coin: "", auditor: "Auditor", search: "Buscar", bell: "Avisos", report: "Informe de la mañana" }[S.screen.type];
+    return h("div", { class: "nav", role: "navigation", "aria-label": "Secundaria" }, h("div", { class: "l" }, h("button", { class: "ib", "aria-label": "Atrás", html: IC.back, onclick: back })),
       h("div", { class: "title" }, title), h("div", { class: "r" }));
   }
-  return h("div", { class: "nav" },
-    h("div", { class: "l" }, h("button", { class: "ib", "aria-label": "Account", onclick: () => go("account") }, h("span", { class: "avatar" }, (handle[0] || "G").toUpperCase()))),
-    h("button", { class: "title", onclick: () => go("home") }, "Grok Bot ›"),
-    h("div", { class: "r" }, h("button", { class: "ib", "aria-label": "Search", html: IC.search, onclick: () => open({ type: "search" }) }),
-      h("button", { class: "ib", "aria-label": "Notifications", onclick: () => open({ type: "bell" }) }, h("span", { html: IC.bell }), unread ? h("span", { class: "dot" }) : null)));
+  return h("div", { class: "nav", role: "navigation", "aria-label": "Superior" },
+    h("div", { class: "l" }, h("button", { class: "ib", "aria-label": "Cuenta", onclick: () => go("account") }, h("span", { class: "avatar" }, (handle[0] || "G").toUpperCase()))),
+    h("button", { class: "title", onclick: () => go("home") }, "Grok Bot"),
+    h("div", { class: "r" }, h("button", { class: "ib", "aria-label": "Buscar", html: IC.search, onclick: () => open({ type: "search" }) }),
+      h("button", { class: "ib", "aria-label": "Avisos", onclick: () => open({ type: "bell" }) }, h("span", { html: IC.bell }), unread ? h("span", { class: "dot" }) : null)));
 }
-function errRow() { return h("div", { class: "err", id: "errrow", style: S.err ? "" : "display:none" }, errText()); }
+function errRow() { return h("button", { class: "err", id: "errrow", style: S.err ? "" : "display:none", "aria-live": "polite", onclick: () => { S.due.state = 0; tick(); } }, errText()); }
 function errText() {
+  const raw = S.err || "";
   const n = Math.max(0, Math.round((S.nextRetry - Date.now()) / 1000));
-  return "Desk offline · retrying in " + n + "s · last update " + (S.lastOk ? hm(S.lastOk / 1000) : "never");
+  const last = S.lastOk ? hm(S.lastOk / 1000) : "nunca";
+  if (/not linked/i.test(raw)) return "Este dispositivo aún no está vinculado. Abre el enlace que te envió el desk (el que lleva #t=…).";
+  if (/no valid access token/i.test(raw)) return "El token de acceso no es válido. Vuelve a abrir el enlace del desk.";
+  if (/No data yet \(404\)/i.test(raw)) return "Aún no hay datos publicados (404). Pulsa para reintentar.";
+  const extra = raw && raw !== "offline" ? " · " + raw : "";
+  return "Desk sin conexión · reintento en " + n + " s · última vez " + last + extra;
 }
 function paintErr() {
   const e = document.getElementById("errrow"); if (!e) return;
   e.style.display = S.err ? "" : "none"; if (S.err) e.textContent = errText();
 }
+function freshClass() {
+  if (S.delayed) return "fresh delay";
+  const t = S.state && S.state.ts;
+  if (t && (Date.now() / 1000 - t) > 120) return "fresh stale";
+  return "fresh";
+}
+function freshText() {
+  const t = S.state && S.state.ts;
+  if (!t) return "";
+  const sec = Math.max(0, Math.round(Date.now() / 1000 - t));
+  let s;
+  if (sec < 10) s = "Actualizado ahora";
+  else if (sec < 60) s = "Actualizado hace " + sec + " s";
+  else if (sec < 3600) s = "Actualizado hace " + Math.floor(sec / 60) + " min";
+  else if (sec < 86400) s = "Actualizado hace " + Math.floor(sec / 3600) + " h";
+  else s = "Actualizado el " + new Date(t * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "Europe/Madrid" }) + " a las " + hm(t);
+  if (S.delayed) s += " · copia retrasada";
+  else if (sec > 120) s += " · pulsa para actualizar";
+  return s;
+}
+function paintFresh() {
+  const e = document.getElementById("fresh"); if (!e) return;
+  e.className = freshClass();
+  const lab = e.querySelector(".flab"); if (lab) lab.textContent = freshText();
+}
+function freshBtn() {
+  return h("button", { class: freshClass(), id: "fresh", onclick: () => { S.due.state = 0; tick(); } },
+    h("span", { class: "dotlive" }), h("span", { class: "flab" }, freshText()));
+}
 function tabs() {
-  const T = [["home", "Home"], ["agents", "Agents"], ["activity", "Activity"], ["account", "Account"]];
-  return h("div", { class: "tabs" }, h("div", { class: "in" }, T.map(([k, l]) => h("button", { class: !S.screen && S.tab === k ? "on" : "", onclick: () => go(k) }, h("span", { html: IC[k] }), l))));
+  const items = [["home", "Inicio"], ["agents", "Agentes"], ["activity", "Actividad"], ["account", "Cuenta"]];
+  return h("div", { class: "tabs", role: "navigation", "aria-label": "Principal" }, h("div", { class: "in" }, items.map(([k, l]) => h("button", { class: !S.screen && S.tab === k ? "on" : "", "aria-current": !S.screen && S.tab === k ? "page" : null, onclick: () => go(k) }, h("span", { html: IC[k] }), l))));
 }
 function go(tab) { S.tab = tab; S.screen = null; S.stack = []; window.scrollTo(0, 0); if (tab === "activity") S.due.activity = 0; render(); }
 function open(scr) { S.stack.push({ tab: S.tab, screen: S.screen, y: window.scrollY }); S.screen = scr; window.scrollTo(0, 0); if (scr.type === "auditor" || scr.type === "coin") S.due.coin = 0; if (scr.type === "report" && !S.report) loadReport(); if (scr.type === "bell" && S.state) LS.setItem("desk.seen", Math.max(0, ...S.state.pushes.map((p) => p.ts), 0)); render(); tick(); }
@@ -222,68 +295,88 @@ function toast(t) { S.toast = t; render(); setTimeout(() => { S.toast = null; re
 const opens = (r) => () => open({ type: r.opens === "auditor" ? "auditor" : "coin", mint: r.mint });
 
 function actRow(r) {
-  const cls = r.kind === "sold" ? "green" : r.kind === "stopped" ? "red" : r.kind === "rejected" ? "sec" : "";
-  return h("button", { class: "row", onclick: r.mint ? opens(r) : null }, h("div", { class: "grow" }, h("div", { class: "t" }, r.title), h("div", { class: "s" }, r.subtitle)), h("div", { class: "v " + cls }, r.value));
+  const cls = r.kind === "sold" ? "green" : r.kind === "stopped" ? "red" : r.kind === "bought" ? "" : "sec";
+  return h("button", { class: "row", onclick: r.mint ? opens(r) : null },
+    h("span", { class: "kind " + (r.kind || "") }),
+    h("div", { class: "grow" }, h("div", { class: "t" }, r.title), h("div", { class: "s" }, r.subtitle)),
+    h("div", { class: "v " + cls }, r.value));
 }
 function emptyBox(t) { return h("div", { class: "empty" }, t); }
 
 // ---------- HOME
 function agentCard(a) {
   const [nm, col] = AGENT[a.name], c = a.card, run = !a.paused;
-  const hd = h("div", { class: "hd" }, h("span", { style: "color:" + col }, nm), h("span", { class: "st" + (run ? "" : " off"), title: run ? "running" : "paused" }));
+  const hd = h("div", { class: "hd" }, h("span", { style: "color:" + col }, nm), h("span", { class: "st" + (run ? "" : " off"), title: run ? "en marcha" : "pausado" }));
   const card = h("button", { class: "ac", onclick: () => { S.focus = a.name; go("agents"); } }, hd);
   const body = h("div", { class: "body" }), foot = h("div", { class: "ft" });
   let bigEl;
   if (a.name === "scanner") {
     bigEl = h("div", { class: "big" }, c.count, h("small", null, "pools"));
-    if (!c.feed.length) body.append(h("div", { class: "sec" }, "Listening for graduations"));
+    if (!c.feed.length) body.append(h("div", { class: "sec" }, "Escuchando graduaciones"));
     else body.append(h("div", { class: "feed" }, c.feed.slice(0, 4).map((f) => h("div", { class: f.verdict === "killed" ? "k" : "p" }, h("b", null, f.name), h("i", null, f.verdict === "killed" ? f.reason : "→ auditor")))));
-    foot.textContent = c.room + " in the waiting room";
+    foot.textContent = c.room + " en sala de espera";
   } else if (a.name === "auditor") {
-    bigEl = h("div", { class: "big" }, c.count, h("small", null, "taken apart"));
+    bigEl = h("div", { class: "big" }, c.count, h("small", null, "desmontadas"));
     const cur = c.current, ls = cur ? cur.layers : [];
     body.append(h("div", { class: "strips" }, [...Array(8)].map((_, i) => h("i", { class: ls[i] && ls[i].pass === true ? "p" : ls[i] && ls[i].pass === false ? "f" : (c.running && ls.findIndex((x) => x.pass == null) === i ? "r" : "") }))));
-    body.append(h("div", { class: "sec" }, !cur ? "No coin taken apart yet" : c.running ? "taking apart..." : cur.status === "passed" ? "8/8 → Executor" : cur.reason || "…"));
-    foot.textContent = c.rejected + " rejected";
+    body.append(h("div", { class: "sec" }, !cur ? "Ninguna moneda desmontada aún" : c.running ? "desmontando…" : cur.status === "passed" ? "8/8 → Executor" : cur.reason || "…"));
+    foot.textContent = c.rejected + " rechazadas";
   } else if (a.name === "analyst") {
-    bigEl = h("div", { class: "big" }, "Scoring");
+    bigEl = h("div", { class: "big" }, "Puntuando");
     const cv = h("canvas", { width: 84, height: 84 });
     S.after.push(() => Charts.ring(cv, c.ring ? c.ring.score : null, c.min_score, "ring"));
-    body.append(h("div", { class: "ringbox" }, cv, h("div", { class: "rt" }, c.ring ? c.ring.name : "No coin scored yet", h("br"), c.ring ? (c.ring.status === "pass" ? "→ Executor" : "rejected") : "")));
-    foot.textContent = c.count + " scored" + (c.mode === "rules" ? " · rules mode" : "");
+    body.append(h("div", { class: "ringbox" }, cv, h("div", { class: "rt" }, c.ring ? c.ring.name : "Ninguna moneda puntuada aún", h("br"), c.ring ? (c.ring.status === "pass" ? "→ Executor" : "rechazada") : "")));
+    foot.textContent = c.count + " puntuadas" + (c.mode === "rules" ? " · modo reglas" : "");
   } else if (a.name === "executor") {
-    bigEl = h("div", { class: "big" }, c.count, h("small", null, "trades"));
+    bigEl = h("div", { class: "big" }, c.count, h("small", null, "operaciones"));
     const l = c.last, b = c.bar;
-    body.append(h("div", { class: "t" }, l ? usd(l.size) + " · " + Math.round(l.pct) + "% of stack" : "Waiting for a signal"));
-    if (b && b.status === "filled") body.append(h("div", { class: "bar" }, h("i", { style: "width:100%" })), h("div", { class: "sec" }, "✓ Filled"));
-    else if (b && b.status === "executing") { const p = Math.min(100, Math.round((Date.now() / 1000 - b.ts) / 1.2 * 100)); body.append(h("div", { class: "bar" }, h("i", { style: "width:" + p + "%" })), h("div", { class: "sec" }, "Executing... " + p + "%")); }
-    else if (b) body.append(h("div", { class: "sec" }, "Skipped · " + (b.reason || "")));
-    foot.textContent = c.last ? "last ticket" : "";
+    body.append(h("div", { class: "t" }, l ? usd(l.size) + " · " + Math.round(l.pct) + "% del stack" : "Esperando una señal"));
+    if (b && b.status === "filled") body.append(h("div", { class: "bar" }, h("i", { style: "width:100%" })), h("div", { class: "sec" }, "✓ Ejecutada"));
+    else if (b && b.status === "executing") { const p = Math.min(100, Math.round((Date.now() / 1000 - b.ts) / 1.2 * 100)); body.append(h("div", { class: "bar" }, h("i", { style: "width:" + p + "%" })), h("div", { class: "sec" }, "Ejecutando… " + p + "%")); }
+    else if (b) body.append(h("div", { class: "sec" }, "Omitida · " + (b.reason || "")));
+    foot.textContent = c.last ? "último ticket" : "";
   } else {
-    bigEl = h("div", { class: "big" }, c.guarding ? "Guarding" : (c.last_exit || "Idle"));
-    body.append(h("div", { class: "sec" }, c.guarding ? c.count + " open · last exit " + (c.last_exit || "none yet") : (c.last_exit ? "Nothing open" : "Nothing open yet")),
+    bigEl = h("div", { class: "big" }, c.guarding ? "Vigilando" : (c.last_exit || "En espera"));
+    body.append(h("div", { class: "sec" }, c.guarding ? c.count + " abiertas · última salida " + (c.last_exit || "ninguna") : (c.last_exit ? "Ninguna abierta" : "Nada que vigilar aún")),
       h("div", { class: "pills" }, h("span", { class: "pill stop" }, "stop -" + c.stop_pct + "%"), h("span", { class: "pill trail" }, "trail " + c.trail_pct + "%")));
   }
   card.append(bigEl, body, foot);
   return card;
 }
+function posRow(p) {
+  const pct = p.pct != null ? p.pct : 0, up = pct >= 0;
+  const pnl = p.size != null ? p.size * pct / 100 : null;
+  return h("button", { class: "row pos " + (up ? "up" : "down"), onclick: p.mint ? () => open({ type: "coin", mint: p.mint }) : null },
+    h("div", { class: "grow" }, h("div", { class: "t" }, p.name || p.symbol || "Moneda"), h("div", { class: "s" }, usd(p.size) + " · abierta")),
+    h("div", null, h("div", { class: "pnl " + (up ? "green" : "red") }, sgn(pct, 1)), h("div", { class: "amt " + (up ? "green" : "red") }, pnl == null ? "" : chg(pnl))));
+}
 function homeView() {
   const st = S.state;
-  if (!st) return h("div", null, h("div", { class: "hero" }, sk(66, "width:62%;margin:6px 0 8px"), sk(30, "width:40%")), sk(230, "margin:8px 16px"), sk(44, "margin:0 16px"), sk(200, "margin:26px 16px 0;border-radius:42px"));
+  if (!st) return h("div", null, h("div", { class: "hero" }, sk(66, "width:62%;margin:6px 0 8px"), sk(30, "width:40%")), sk(230, "margin:8px 16px"), sk(44, "margin:0 16px"), sk(56, "margin:12px 16px"), sk(200, "margin:26px 16px 0;border-radius:22px"));
   const root = h("div");
   ODO.set(usd(st.balance));
   root.append(h("div", { class: "hero" },
     h("div", { class: "balrow" }, ODO.el, st.mode === "PAPER" ? h("span", { class: "pill paper" }, "PAPER") : null),
-    h("div", { class: "subrow" }, h("span", { class: st.today_pct >= 0 ? "green" : "red" }, sgn(st.today_pct)), h("span", { class: "sec", style: "font-weight:500" }, "today"),
+    h("div", { class: "subrow" }, h("span", { class: st.today_pct >= 0 ? "green" : "red" }, sgn(st.today_pct)), h("span", { class: "sec", style: "font-weight:500" }, "hoy"),
       h("span", { class: "pill mult" + (st.multiplier < 1 ? " neg" : "") }, st.multiplier.toFixed(2) + "×"))));
   const wrap = h("div", { class: "chartwrap" });
   const ch = S.charts[S.range];
   if (ch) { const cv = h("canvas"); wrap.append(cv); S.after.push(() => Charts.line(cv, ch, "home-" + S.range)); } else wrap.append(sk(230, "margin:0 16px"));
   root.append(wrap, h("div", { class: "ranges" }, ["LIVE", "1H", "4H", "1D", "1W", "ALL"].map((r) => h("button", { class: r === S.range ? "on" : "", onclick: () => { S.range = r; if (r !== "LIVE" && !S.charts[r]) loadRange(r); render(); } }, r))));
+  root.append(h("div", { class: "snap" },
+    h("div", { class: "cell" }, h("div", { class: "k" }, "Libre"), h("div", { class: "v" }, usd(st.free))),
+    h("div", { class: "cell" }, h("div", { class: "k" }, "En juego"), h("div", { class: "v" }, usd(st.open_money))),
+    h("div", { class: "cell" }, h("div", { class: "k" }, "Stack"), h("div", { class: "v" }, usd(st.stack)))));
+  root.append(freshBtn());
+  const openPos = (st.positions || []).filter((p) => !p.status || p.status === "open");
+  if (openPos.length) {
+    root.append(h("div", { class: "shrow" }, h("h2", null, openPos.length === 1 ? "Posición abierta" : "Posiciones abiertas")));
+    root.append(h("div", { class: "card list poslist" }, openPos.map(posRow)));
+  }
   const run = st.agents.filter((a) => !a.paused).length;
-  root.append(h("h2", { class: "sh" }, "Agents · " + run + " running"), h("div", { class: "car", id: "car" }, st.agents.map(agentCard)));
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Activity"), h("button", { onclick: () => go("activity") }, "See all")));
-  root.append(S.activity && S.activity.length ? h("div", { class: "card list" }, S.activity.slice(0, 5).map(actRow)) : h("div", { class: "card" }, emptyBox("Nothing yet tonight")));
+  root.append(h("h2", { class: "sh" }, "Agentes · " + run + " en marcha"), h("div", { class: "car", id: "car" }, st.agents.map(agentCard)));
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Actividad"), h("button", { onclick: () => go("activity") }, "Ver todo")));
+  root.append(S.activity && S.activity.length ? h("div", { class: "card list" }, S.activity.slice(0, 5).map(actRow)) : h("div", { class: "card" }, emptyBox("Nada todavía esta noche")));
   return root;
 }
 
@@ -291,21 +384,21 @@ function homeView() {
 const VCOL = { passed: "green", cleared: "green", bought: "green", sent: "green", sold: "green", killed: "red", rejected: "red", stopped: "red", skipped: "red", missed: "red", running: "sec" };
 function agentsView() {
   const st = S.state;
-  if (!st) return h("div", null, h("h1", { class: "big" }, "Agents"), [...Array(3)].map(() => sk(190, "margin:0 16px 12px;border-radius:18px")));
-  const root = h("div", null, h("h1", { class: "big" }, "Agents"));
+  if (!st) return h("div", null, h("h1", { class: "big" }, "Agentes"), [...Array(3)].map(() => sk(190, "margin:0 16px 12px;border-radius:18px")));
+  const root = h("div", null, h("h1", { class: "big" }, "Agentes"));
   st.agents.forEach((a) => {
     const [nm, col] = AGENT[a.name], c = a.card, run = !a.paused;
-    const cnt = { scanner: c.count + " pools today", auditor: c.count + " taken apart · " + c.rejected + " rejected", analyst: c.count + " scored today", executor: c.count + " trades today", risk: c.count + " open" }[a.name];
+    const cnt = { scanner: c.count + " pools hoy", auditor: c.count + " desmontadas · " + c.rejected + " rechazadas", analyst: c.count + " puntuadas hoy", executor: c.count + " operaciones hoy", risk: c.count + " abiertas" }[a.name];
     const locked = a.locked, can = writable() && !locked;
-    const sw = h("button", { class: "swbox", "aria-label": (run ? "Pause " : "Resume ") + nm, disabled: !can, onclick: async () => { if (!can) return; const r = await api("agents/" + a.name + "/" + (run ? "pause" : "resume")); if (!r.ok) toast(r.j.reply || "Not allowed"); refreshState(); } }, h("span", { class: "sw" + (run ? " on" : ""), disabled: !can }));
+    const sw = h("button", { class: "swbox", "aria-label": (run ? "Pausar " : "Reanudar ") + nm, disabled: !can, onclick: async () => { if (!can) return; const r = await api("agents/" + a.name + "/" + (run ? "pause" : "resume")); if (!r.ok) toast(r.j.reply || "No permitido"); refreshState(); } }, h("span", { class: "sw" + (run ? " on" : ""), disabled: !can }));
     const box = h("div", { class: "ag", id: "ag-" + a.name },
-      h("div", { class: "top" }, h("span", { class: "st", style: "width:10px;height:10px;border-radius:50%;background:" + (run ? "var(--green)" : "var(--ter)") }), h("span", { class: "nm", style: "color:" + col }, nm), h("span", { class: "sec", style: "font-size:14px" }, run ? "running" : "paused"), sw),
-      h("div", { class: "cnt" }, cnt + (locked ? " · locked while a position is open" : (!can && !locked ? " · pause from Telegram: pause " + nm : ""))));
+      h("div", { class: "top" }, h("span", { class: "st", style: "width:10px;height:10px;border-radius:50%;background:" + (run ? "var(--green)" : "var(--ter)") }), h("span", { class: "nm", style: "color:" + col }, nm), h("span", { class: "sec", style: "font-size:14px" }, run ? "en marcha" : "pausado"), sw),
+      h("div", { class: "cnt" }, cnt + (locked ? " · bloqueado mientras hay una posición abierta" : (!can && !locked ? " · pausa desde Telegram: pause " + nm : ""))));
     const dec = h("div", { class: "dec" });
-    if (!a.decisions.length) dec.append(h("div", { class: "empty", style: "padding:16px" }, { scanner: "Listening for graduations", auditor: "No coin taken apart yet", analyst: "Nothing scored yet", executor: "No signals yet", risk: "Nothing to guard yet" }[a.name]));
+    if (!a.decisions.length) dec.append(h("div", { class: "empty", style: "padding:16px" }, { scanner: "Escuchando graduaciones", auditor: "Ninguna moneda desmontada aún", analyst: "Nada puntuado aún", executor: "Sin señales aún", risk: "Nada que vigilar aún" }[a.name]));
     a.decisions.forEach((d) => dec.append(h("div", { class: "r" }, h("span", { class: "ter", style: "font-size:13px" }, d.time),
-      h("div", { class: "c" }, h("a", { href: d.link }, d.name), " ", h("span", null, d.reason)), h("span", { class: "vd " + (VCOL[d.verdict] || "") }, d.verdict))));
-    box.append(dec, h("div", { style: "padding:6px 16px 10px" }, h("button", { class: "btn small", onclick: () => { S.focus = "set-" + a.name; go("account"); } }, "Settings")));
+      h("div", { class: "c" }, h("a", { href: d.link }, d.name), " ", h("span", null, d.reason)), h("span", { class: "vd " + (VCOL[d.verdict] || "") }, VES[d.verdict] || d.verdict))));
+    box.append(dec, h("div", { style: "padding:6px 16px 10px" }, h("button", { class: "btn small", onclick: () => { S.focus = "set-" + a.name; go("account"); } }, "Ajustes")));
     root.append(box);
   });
   return root;
@@ -314,11 +407,11 @@ function agentsView() {
 // ---------- ACTIVITY
 function activityView() {
   const rows = S.actAll || S.activity;
-  if (!rows) return h("div", null, h("h1", { class: "big" }, "Activity"), sk(280, "margin:0 16px;border-radius:18px"));
-  const root = h("div", null, h("h1", { class: "big" }, "Activity"));
-  if (!rows.length) { root.append(h("div", { class: "card" }, emptyBox("Nothing yet tonight"))); return root; }
+  if (!rows) return h("div", null, h("h1", { class: "big" }, "Actividad"), sk(280, "margin:0 16px;border-radius:18px"));
+  const root = h("div", null, h("h1", { class: "big" }, "Actividad"));
+  if (!rows.length) { root.append(h("div", { class: "card" }, emptyBox("Nada todavía esta noche"))); return root; }
   root.append(h("div", { class: "card list" }, rows.slice(0, S.actShown).map(actRow)));
-  if (rows.length > S.actShown) root.append(h("button", { class: "more", onclick: () => { S.actShown += 30; render(); } }, "Show more"));
+  if (rows.length > S.actShown) root.append(h("button", { class: "more", onclick: () => { S.actShown += 30; render(); } }, "Mostrar más"));
   return root;
 }
 
@@ -362,21 +455,21 @@ const A = (function () {
     });
     const msg = document.getElementById("amsg"); if (!msg) return;
     const au = m.doc.audit; msg.textContent = "";
-    if (m.finished && au.status === "rejected") msg.append(h("div", { class: "h red" }, "Rejected · " + au.reason), h("div", { class: "s" }, "Grok Bot won't buy " + (m.doc.name || m.doc.symbol || "this coin")));
-    else if (m.finished && au.status === "passed") msg.append(h("div", { class: "h green" }, "Cleared · 8/8 parts"),
-      h("div", { class: "s" }, au.sent ? "Sent to Executor · " + usd(au.sent.size) : (m.doc.analyst && !m.doc.analyst.pass ? "Analyst said no · " + m.doc.analyst.reason : "Sent on to Analyst")));
-    else msg.append(h("div", { class: "h" }, "Taking apart..."));
+    if (m.finished && au.status === "rejected") msg.append(h("div", { class: "h red" }, "Rechazada · " + au.reason), h("div", { class: "s" }, "Grok Bot no comprará " + (m.doc.name || m.doc.symbol || "esta moneda")));
+    else if (m.finished && au.status === "passed") msg.append(h("div", { class: "h green" }, "Despejada · 8/8 capas"),
+      h("div", { class: "s" }, au.sent ? "Enviada a Executor · " + usd(au.sent.size) : (m.doc.analyst && !m.doc.analyst.pass ? "Analyst dijo que no · " + m.doc.analyst.reason : "Pasa a Analyst")));
+    else msg.append(h("div", { class: "h" }, "Desmontando…"));
   }
   return { begin, stop, paint };
 })();
 function auditorView() {
   let mint = S.screen.mint;
   if (!mint && S.state) { const a = S.state.agents.find((x) => x.name === "auditor"); mint = a && a.card.current && a.card.current.mint; }
-  if (!mint) return h("div", null, S.state ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("No coin taken apart yet")) : sk(300, "margin:16px"));
+  if (!mint) return h("div", null, S.state ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Ninguna moneda desmontada aún")) : sk(300, "margin:16px"));
   const doc = S.coins[mint];
-  if (!doc) return S.coinErr[mint] ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("No audit for this coin yet")) : h("div", null, sk(60, "margin:8px 16px"), sk(300, "margin:12px 16px"), sk(300, "margin:12px 16px"));
-  if (!doc.audit || !doc.audit.status) return h("div", { class: "card", style: "margin-top:24px" }, emptyBox("No coin taken apart yet"));
-  const root = h("div", { class: "cn" }, h("div", { class: "nm" }, doc.name || doc.symbol || "Coin"), h("div", { class: "sub" }, (doc.symbol || "") + " · Solana"));
+  if (!doc) return S.coinErr[mint] ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Aún no hay auditoría de esta moneda")) : h("div", null, sk(60, "margin:8px 16px"), sk(300, "margin:12px 16px"), sk(300, "margin:12px 16px"));
+  if (!doc.audit || !doc.audit.status) return h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Ninguna moneda desmontada aún"));
+  const root = h("div", { class: "cn" }, h("div", { class: "nm" }, doc.name || doc.symbol || "Moneda"), h("div", { class: "sub" }, (doc.symbol || "") + " · Solana"));
   const cv = h("canvas", { id: "discs" });
   root.append(h("div", { style: "margin:8px -16px 0" }, cv));
   root.append(h("div", { class: "msg", id: "amsg" }));
@@ -387,12 +480,12 @@ function auditorView() {
   const can = writable();
   const tg = h("button", { class: "toggle", disabled: !can, onclick: async () => {
       if (!can) return;
-      if (on && !(confirm("Turn off the Auditor? Coins would go on to Analyst without being taken apart.") && confirm("Really turn it off? Nothing will be checked before buying."))) return;
-      const r = await api("settings", { key: "auditor.enabled", value: on ? "false" : "true" }); if (!r.ok) toast(r.j.reply || "Not allowed"); refreshState();
-    } }, h("span", null, "Take apart before buying"), h("span", { class: "sw" + (on ? " on" : ""), disabled: !can }));
+      if (on && !(confirm("¿Apagar el Auditor? Las monedas pasarían a Analyst sin desmontarse.") && confirm("¿Seguro? No se comprobará nada antes de comprar."))) return;
+      const r = await api("settings", { key: "auditor.enabled", value: on ? "false" : "true" }); if (!r.ok) toast(r.j.reply || "No permitido"); refreshState();
+    } }, h("span", null, "Desmontar antes de comprar"), h("span", { class: "sw" + (on ? " on" : ""), disabled: !can }));
   root.append(h("div", { class: "card", style: "margin-bottom:8px" }, tg));
-  root.append(h("div", { class: "foot" }, can ? "Turning it off asks twice." : "Read-only here. Change it in Telegram: set auditor enabled off"));
-  root.append(h("a", { class: "btn blue", href: doc.link }, "Open on FOMO"));
+  root.append(h("div", { class: "foot" }, can ? "Para apagarlo te lo pide dos veces." : "Solo lectura aquí. Cámbialo en Telegram: set auditor enabled off"));
+  root.append(h("a", { class: "btn blue", href: doc.link }, "Abrir en FOMO"));
   S.after.push(() => A.begin(mint, doc));
   return root;
 }
@@ -401,33 +494,33 @@ function auditorView() {
 function coinView() {
   const mint = S.screen.mint, doc = S.coins[mint];
   if (!doc) {
-    if (S.coinErr[mint]) return h("div", { class: "card", style: "margin-top:24px" }, emptyBox("No data for this coin yet"));
+    if (S.coinErr[mint]) return h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Aún no hay datos de esta moneda"));
     return h("div", null, sk(40, "width:55%;margin:8px 16px"), sk(56, "width:60%;margin:12px 16px"), sk(280, "margin:12px 16px"), sk(130, "margin:12px 16px"));
   }
   const pos = doc.position, root = h("div");
   const paper = S.state && S.state.mode === "PAPER";
-  root.append(h("div", { class: "cn" }, h("div", { class: "nm" }, doc.name || doc.symbol || "Coin", paper ? h("span", { class: "pill paper" }, "PAPER") : null),
-    h("div", { class: "sub" }, (doc.symbol || "?") + " · " + doc.chain + " · " + age(doc.age_min), h("span", { class: "chip " + (doc.shield.rejected ? "bad" : "ok") }, doc.shield.ok + "/" + doc.shield.total)),
+  root.append(h("div", { class: "cn" }, h("div", { class: "nm" }, doc.name || doc.symbol || "Moneda", paper ? h("span", { class: "pill paper" }, "PAPER") : null),
+    h("div", { class: "sub" }, (doc.symbol || "?") + " · " + doc.chain + " · " + ageOf(doc), h("span", { class: "chip " + (doc.shield.rejected ? "bad" : "ok") }, doc.shield.ok + "/" + doc.shield.total)),
     h("div", { class: "price" }, fmtP(doc.price)),
-    pos && pos.since_entry_pct != null ? h("div", { style: "font-weight:600;font-size:17px", class: pos.since_entry_pct >= 0 ? "green" : "red" }, (pos.since_entry_pct >= 0 ? "▲ " : "▼ ") + Math.abs(pos.since_entry_pct).toFixed(1) + "% since entry") : h("div", { style: "min-height:22px" })));
+    pos && pos.since_entry_pct != null ? h("div", { style: "font-weight:600;font-size:17px", class: pos.since_entry_pct >= 0 ? "green" : "red" }, (pos.since_entry_pct >= 0 ? "▲ " : "▼ ") + Math.abs(pos.since_entry_pct).toFixed(1) + "% desde la entrada") : h("div", { style: "min-height:22px" })));
   const cw = h("div", { class: "chartwrap", style: "margin-top:10px" });
   if (doc.candles && doc.candles.length) { const cv = h("canvas"); cw.append(cv); S.after.push(() => Charts.candles(cv, { candles: doc.candles, riskLine: doc.lines ? doc.lines.risk_line : null })); }
-  else cw.append(h("div", { class: "card" }, emptyBox("No price history yet")));
+  else cw.append(h("div", { class: "card" }, emptyBox("Aún no hay historial de precio")));
   root.append(cw);
   const st = doc.stats;
-  root.append(h("div", { class: "stats", style: "margin-top:12px" }, h("div", null, h("div", { class: "k" }, "Market cap"), h("div", { class: "v" }, big(st.mcap))), h("div", null, h("div", { class: "k" }, "Liquidity"), h("div", { class: "v" }, big(st.liquidity))),
-    h("div", null, h("div", { class: "k" }, "24h volume"), h("div", { class: "v" }, big(st.volume24))), h("div", null, h("div", { class: "k" }, "Holders"), h("div", { class: "v" }, st.holders == null ? "n/a" : st.holders))));
+  root.append(h("div", { class: "stats", style: "margin-top:12px" }, h("div", null, h("div", { class: "k" }, "Cap. de mercado"), h("div", { class: "v" }, big(st.mcap))), h("div", null, h("div", { class: "k" }, "Liquidez"), h("div", { class: "v" }, big(st.liquidity))),
+    h("div", null, h("div", { class: "k" }, "Volumen 24 h"), h("div", { class: "v" }, big(st.volume24))), h("div", null, h("div", { class: "k" }, "Holders"), h("div", { class: "v" }, st.holders == null ? "n/d" : st.holders))));
   const L = doc.lines;
   if (pos && pos.open && L) {
-    const left = L.timeout_left_s, lt = left == null ? "n/a" : Math.floor(left / 3600) + "h " + String(Math.floor((left % 3600) / 60)).padStart(2, "0") + "m";
-    root.append(h("div", { class: "shrow" }, h("h2", null, "Your position · " + usd(pos.size) + " in · Executor")));
-    root.append(h("div", { class: "card kv" }, h("div", { class: "row" }, h("span", null, "Stop line"), h("span", { class: "v red" }, fmtP(L.stop) + " · -" + pos.stop_pct + "%")),
-      h("div", { class: "row" }, h("span", null, "Trail line"), h("span", { class: "v green" }, L.trail != null ? fmtP(L.trail) : "starts at " + fmtP(L.trail_start))),
-      h("div", { class: "row" }, h("span", null, "Time left to timeout"), h("span", { class: "v" }, lt))));
+    const left = L.timeout_left_s, lt = left == null ? "n/d" : Math.floor(left / 3600) + " h " + String(Math.floor((left % 3600) / 60)).padStart(2, "0") + " min";
+    root.append(h("div", { class: "shrow" }, h("h2", null, "Tu posición · " + usd(pos.size) + " dentro · Executor")));
+    root.append(h("div", { class: "card kv" }, h("div", { class: "row" }, h("span", null, "Línea de stop"), h("span", { class: "v red" }, fmtP(L.stop) + " · -" + pos.stop_pct + "%")),
+      h("div", { class: "row" }, h("span", null, "Línea de trail"), h("span", { class: "v green" }, L.trail != null ? fmtP(L.trail) : "empieza en " + fmtP(L.trail_start))),
+      h("div", { class: "row" }, h("span", null, "Tiempo hasta el timeout"), h("span", { class: "v" }, lt))));
   }
   const sell = pos && pos.open;
-  root.append(h("a", { class: "btn " + (sell ? "red" : "green"), href: doc.link, style: "margin-top:6px" }, sell ? "Sell on FOMO" : "Buy on FOMO"));
-  root.append(h("div", { class: "foot" }, "Audit and score: " + (doc.audit.status ? doc.audit.status : "not audited") + (doc.analyst ? " · score " + doc.analyst.score : "")));
+  root.append(h("a", { class: "btn " + (sell ? "red" : "green"), href: doc.link, style: "margin-top:6px" }, sell ? "Vender en FOMO" : "Comprar en FOMO"));
+  root.append(h("div", { class: "foot" }, "Auditoría y score: " + (doc.audit.status ? doc.audit.status : "sin auditar") + (doc.analyst ? " · score " + doc.analyst.score : "")));
   return root;
 }
 
@@ -436,7 +529,7 @@ const GROUPS = [
   ["Scanner", "scanner", ["min_liquidity_usd", "max_top10_pct", "max_h1_change_pct", "poll_s", "min_pool_age_min", "max_wait_min", "runner_h24_pct"]],
   ["Auditor", "auditor", ["enabled", "max_dev_pct", "max_top10_pct", "min_lp_locked_pct", "min_pool_age_min", "max_bundled", "max_delegated_accounts", "retries"]],
   ["Analyst", "analyst", ["mode", "min_alive_6h", "min_organic", "max_chase", "min_score", "timeout_s"]],
-  ["Analyst (rules)", "analyst", ["alive_volume_h1", "organic_buys_h1", "bundled_penalty", "flush_drop_m5_pct", "chase_h1_pct"]],
+  ["Analyst (reglas)", "analyst", ["alive_volume_h1", "organic_buys_h1", "bundled_penalty", "flush_drop_m5_pct", "chase_h1_pct"]],
   ["Executor", "executor", ["stack_pct", "max_pool_pct", "min_ticket_usd", "below_min", "recheck_liq_drop_pct", "recheck_price_up_pct", "confirm_window_min"]],
   ["Risk", "risk", ["poll_s", "stop_pct", "trail_start_pct", "trail_pct", "timeout_h", "timeout_min_gain_pct", "confirm_window_min"]],
   ["Desk", "desk", ["paper_start_stack", "report_time", "notifier", "rpc_url", "push_rejects", "fees_ref_discount", "fomo_handle"]],
@@ -444,7 +537,7 @@ const GROUPS = [
 function settingRow(key, m) {
   const can = writable(), t = m.type, note = h("div", { class: "note" }, "");
   const send = async (v) => { const r = await api("settings", { key, value: String(v) }); note.textContent = r.j.reply || ""; note.style.color = r.ok ? "" : "var(--red)"; if (r.ok) refreshState(); };
-  const lab = h("span", { class: "lb" }, m.label);
+  const lab = h("span", { class: "lb" }, SL[key] || m.label);
   if (t === "bool") return h("div", { class: "set" }, h("div", { class: "top" }, lab, h("button", { class: "swbox", disabled: !can, onclick: () => can && send(!m.value) }, h("span", { class: "sw" + (m.value ? " on" : ""), disabled: !can }))), note);
   if (String(t).startsWith("choice:")) return h("div", { class: "set" }, h("div", { class: "top" }, lab), h("div", { class: "seg", style: "margin-top:6px" }, t.split(":")[1].split("|").map((o) => h("button", { class: o === m.value ? "on" : "", disabled: !can, onclick: () => can && send(o) }, o))), note);
   if (t === "str" || t === "time") { const inp = h("input", { type: "text", value: m.value, disabled: !can, style: "width:200px" }); inp.addEventListener("change", () => send(inp.value)); return h("div", { class: "set" }, h("div", { class: "top" }, lab, inp), note); }
@@ -458,69 +551,69 @@ function settingRow(key, m) {
 }
 function accountView() {
   const st = S.state;
-  if (!st) return h("div", null, h("h1", { class: "big" }, "Account"), [...Array(4)].map(() => sk(120, "margin:0 16px 12px;border-radius:18px")));
-  const ac = st.account, can = writable(), root = h("div", null, h("h1", { class: "big" }, "Account"));
-  // mode + stack
+  if (!st) return h("div", null, h("h1", { class: "big" }, "Cuenta"), [...Array(4)].map(() => sk(120, "margin:0 16px 12px;border-radius:18px")));
+  const ac = st.account, can = writable(), root = h("div", null, h("h1", { class: "big" }, "Cuenta"));
   root.append(h("div", { class: "card", style: "padding:12px 16px" },
     h("div", { class: "seg" }, ["PAPER", "LIVE"].map((m) => h("button", { class: (ac.mode === m ? "on " : "") + (m === "LIVE" ? "live" : ""), disabled: !can && ac.mode !== m ? false : false, onclick: async () => {
-      if (!can) { toast("Switch in Telegram: " + m.toLowerCase()); return; }
+      if (!can) { toast("Cámbialo en Telegram: " + m.toLowerCase()); return; }
       if (m === ac.mode) return;
-      let body = { mode: m }; if (m === "LIVE") { const t = prompt("Type LIVE to confirm. Money moves only when you tap Buy on FOMO."); if (t !== "LIVE") return; body.confirm = "LIVE"; }
-      const r = await api("mode", body); toast(r.j.reply || r.j.error || "done"); refreshState();
+      let body = { mode: m }; if (m === "LIVE") { const t = prompt("Escribe LIVE para confirmar. El dinero solo se mueve cuando tú pulsas Comprar en FOMO."); if (t !== "LIVE") return; body.confirm = "LIVE"; }
+      const r = await api("mode", body); toast(r.j.reply || r.j.error || "hecho"); refreshState();
     } }, m))),
-    h("div", { class: "foot", style: "margin:8px 0 0" }, can ? "LIVE needs a full PAPER night first and typing LIVE." : "Read-only here (no public port). Switch with Telegram: paper | live"),
+    h("div", { class: "foot", style: "margin:8px 0 0" }, can ? "LIVE exige una noche completa en PAPER y escribir LIVE." : "Solo lectura aquí (sin puerto público). Cámbialo en Telegram: paper | live"),
     h("div", { class: "row", style: "padding:6px 0;min-height:56px" }, h("span", null, "Stack"), can && ac.mode === "LIVE"
-      ? h("input", { class: "fld", type: "number", value: ac.stack, onchange: async (e) => { const r = await api("settings", { key: "desk.live_stack", value: e.target.value }); toast(r.j.reply || "saved"); refreshState(); } })
+      ? h("input", { class: "fld", type: "number", value: ac.stack, onchange: async (e) => { const r = await api("settings", { key: "desk.live_stack", value: e.target.value }); toast(r.j.reply || "guardado"); refreshState(); } })
       : h("span", { class: "v" }, usd(ac.stack)))));
   root.append(h("div", { class: "card" },
-    h("a", { class: "row", href: ac.profile_url }, h("span", null, "Your FOMO profile"), h("span", { class: "sec" }, "@" + ac.fomo_handle + " ›")),
-    h("button", { class: "row", onclick: async () => { const u = ac.signup_url; if (navigator.share) { try { await navigator.share({ url: u, title: "FOMO" }); } catch (_) {} } else { try { await navigator.clipboard.writeText(u); } catch (_) {} toast("Link copied"); } } }, h("span", null, "Invite a friend"), h("span", { class: "sec" }, "Share ›")),
-    h("button", { class: "row", onclick: () => open({ type: "report" }) }, h("span", null, "Last morning report"), h("span", { class: "sec" }, "›"))));
-  // telegram + push
+    h("a", { class: "row", href: ac.profile_url }, h("span", null, "Tu perfil de FOMO"), h("span", { class: "sec" }, "@" + ac.fomo_handle + " ›")),
+    h("button", { class: "row", onclick: async () => { const u = ac.signup_url; if (navigator.share) { try { await navigator.share({ url: u, title: "FOMO" }); } catch (_) {} } else { try { await navigator.clipboard.writeText(u); } catch (_) {} toast("Enlace copiado"); } } }, h("span", null, "Invitar a un amigo"), h("span", { class: "sec" }, "Compartir ›")),
+    h("button", { class: "row", onclick: () => open({ type: "report" }) }, h("span", null, "Último informe de la mañana"), h("span", { class: "sec" }, "›"))));
   root.append(h("div", { class: "card" },
-    h("div", { class: "row" }, h("span", null, "Telegram"), h("span", { class: "v " + (ac.telegram.connected ? "green" : "red") }, ac.telegram.connected ? "connected" : "not connected")),
-    h("button", { class: "row", onclick: async () => { if (!can) { toast("Send test push in Telegram"); return; } const r = await api("push", { test: true }); toast(r.j.sent ? "Test push sent" : "Push failed"); } }, h("span", null, "Send test push"), h("span", { class: "sec" }, can ? "›" : "via Telegram")),
-    h("div", { class: "row" }, h("span", null, "Web push"), h("span", { class: "sec" }, ac.web_push ? "on" : "off · Telegram only on this setup"))));
+    h("div", { class: "row" }, h("span", null, "Telegram"), h("span", { class: "v " + (ac.telegram.connected ? "green" : "red") }, ac.telegram.connected ? "conectado" : "no conectado")),
+    h("button", { class: "row", onclick: async () => { if (!can) { toast("Envía el aviso de prueba en Telegram"); return; } const r = await api("push", { test: true }); toast(r.j.sent ? "Aviso de prueba enviado" : "El aviso ha fallado"); } }, h("span", null, "Enviar aviso de prueba"), h("span", { class: "sec" }, can ? "›" : "por Telegram")),
+    h("div", { class: "row" }, h("span", null, "Avisos web"), h("span", { class: "sec" }, ac.web_push ? "activos" : "off · en este montaje solo Telegram"))));
   if (st.ticket_note) root.append(h("div", { class: "foot" }, st.ticket_note));
-  // settings
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Settings")));
-  if (!can) root.append(h("div", { class: "foot", style: "margin-top:-6px" }, "Read-only on this setup. Change settings in Telegram, e.g. set stop to -8%."));
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Ajustes")));
+  if (!can) root.append(h("div", { class: "foot", style: "margin-top:-6px" }, "Solo lectura en este montaje. Cambia los ajustes en Telegram, p. ej. set stop to -8%."));
   const shown = new Set();
   GROUPS.forEach(([title, sec, keys]) => {
-    const card = h("div", { class: "card", id: "set-" + sec + (title.includes("rules") ? "-rules" : "") });
-    card.append(h("div", { class: "row", style: "min-height:48px" }, h("span", { style: "font-weight:700;font-size:17px" }, title)));
+    const id = "set-" + sec + (title.includes("reglas") || title.includes("rules") ? "-rules" : "");
+    const want = S.focus === id || S.focus === "set-" + sec;
+    const card = h("details", { class: "card", id });
+    if (want) card.setAttribute("open", "");
+    card.append(h("summary", null, title));
     keys.forEach((k) => { const key = sec + "." + k, m = st.settings[key]; if (m) { shown.add(key); card.append(settingRow(key, m)); } });
     root.append(card);
   });
   const adv = Object.keys(st.settings).filter((k) => !shown.has(k) && k !== "desk.mode");
-  if (adv.length) root.append(h("details", { class: "card" }, h("summary", null, "Advanced", h("span", { class: "sec", style: "font-weight:400" }, adv.length + " more")), adv.map((k) => settingRow(k, st.settings[k]))));
+  if (adv.length) root.append(h("details", { class: "card" }, h("summary", null, "Avanzado", h("span", { class: "sec", style: "font-weight:400" }, " · " + adv.length + " más")), adv.map((k) => settingRow(k, st.settings[k]))));
   return root;
 }
 
 // ---------- REPORT, SEARCH, BELL
 function reportView() {
   const r = S.report;
-  if (!r) return S.reportErr ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("No morning report yet")) : h("div", null, sk(60, "margin:8px 16px"), sk(220, "margin:12px 16px"));
-  const root = h("div", null, h("h1", { class: "big" }, "Night " + r.night));
-  root.append(h("div", { class: "foot", style: "margin-top:-6px" }, r.mode + " · P&L " + usd(r.pnl) + " · fees " + usd(r.fees_usd) + " · " + r.coins_seen + " coins seen · Jev " + r.jev_tokens + " tokens"));
-  const trades = (title, ts) => { root.append(h("div", { class: "shrow" }, h("h2", null, title))); root.append(ts.length ? h("div", { class: "card" }, ts.map((t) => h("a", { class: "row", href: t.link }, h("div", { class: "grow" }, h("div", { class: "t" }, t.name), h("div", { class: "s" }, t.rule + " · " + fmtP(t.entry) + " → " + fmtP(t.exit))), h("div", { class: "v " + (t.pnl >= 0 ? "green" : "red") }, usd(t.pnl) + " · " + sgn(t.pct, 1))))) : h("div", { class: "card" }, emptyBox("None"))); };
-  trades("Red trades", r.red); trades("Green trades", r.green);
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Scanner kills")), h("div", { class: "card" }, Object.keys(r.scanner_kills).length ? Object.entries(r.scanner_kills).map(([k, v]) => h("div", { class: "row" }, h("span", null, k), h("span", { class: "v" }, v))) : emptyBox("None")));
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Auditor refusals")), h("div", { class: "card" }, r.auditor_refusals.length ? r.auditor_refusals.map((x) => h("a", { class: "row", href: x.link }, h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "?"), h("div", { class: "s" }, "layer " + x.layer + " " + x.layerName + " · " + x.value)), h("span", { class: "sec" }, x.time))) : emptyBox("None")));
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Analyst rejects")), h("div", { class: "card" }, r.analyst_rejects.length ? r.analyst_rejects.map((x) => h("a", { class: "row", href: x.link }, h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "?"), h("div", { class: "s" }, x.rule)), h("span", { class: "sec" }, x.time))) : emptyBox("None")));
+  if (!r) return S.reportErr ? h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Aún no hay informe de la mañana")) : h("div", null, sk(60, "margin:8px 16px"), sk(220, "margin:12px 16px"));
+  const root = h("div", null, h("h1", { class: "big" }, "Noche " + r.night));
+  root.append(h("div", { class: "foot", style: "margin-top:-6px" }, r.mode + " · P&L " + usd(r.pnl) + " · fees " + usd(r.fees_usd) + " · " + r.coins_seen + " monedas vistas · Jev " + r.jev_tokens + " tokens"));
+  const trades = (title, ts) => { root.append(h("div", { class: "shrow" }, h("h2", null, title))); root.append(ts.length ? h("div", { class: "card" }, ts.map((t) => h("a", { class: "row", href: t.link }, h("div", { class: "grow" }, h("div", { class: "t" }, t.name), h("div", { class: "s" }, t.rule + " · " + fmtP(t.entry) + " → " + fmtP(t.exit))), h("div", { class: "v " + (t.pnl >= 0 ? "green" : "red") }, usd(t.pnl) + " · " + sgn(t.pct, 1))))) : h("div", { class: "card" }, emptyBox("Ninguna"))); };
+  trades("Operaciones en rojo", r.red); trades("Operaciones en verde", r.green);
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Descartes del Scanner")), h("div", { class: "card" }, Object.keys(r.scanner_kills).length ? Object.entries(r.scanner_kills).map(([k, v]) => h("div", { class: "row" }, h("span", null, k), h("span", { class: "v" }, v))) : emptyBox("Ninguno")));
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Rechazos del Auditor")), h("div", { class: "card" }, r.auditor_refusals.length ? r.auditor_refusals.map((x) => h("a", { class: "row", href: x.link }, h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "?"), h("div", { class: "s" }, "capa " + x.layer + " " + x.layerName + " · " + x.value)), h("span", { class: "sec" }, x.time))) : emptyBox("Ninguno")));
+  root.append(h("div", { class: "shrow" }, h("h2", null, "Rechazos de Analyst")), h("div", { class: "card" }, r.analyst_rejects.length ? r.analyst_rejects.map((x) => h("a", { class: "row", href: x.link }, h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "?"), h("div", { class: "s" }, x.rule)), h("span", { class: "sec" }, x.time))) : emptyBox("Ninguno")));
   root.append(h("div", { class: "foot" }, r.footer));
   return root;
 }
 function searchView() {
   const st = S.state, root = h("div");
-  const inp = h("input", { type: "search", placeholder: "Name, symbol or mint", value: S.q, autofocus: true });
+  const inp = h("input", { type: "search", placeholder: "Nombre, símbolo o mint", value: S.q, autofocus: true });
   const list = h("div", { class: "card list" });
   const fill = () => {
     list.textContent = ""; const q = (inp.value || "").trim().toLowerCase(); S.q = inp.value;
     const rs = (st ? st.search : []).filter((c) => !q || [c.name, c.symbol, c.mint].some((x) => (x || "").toLowerCase().includes(q))).slice(0, 30);
-    if (!rs.length) list.append(emptyBox(q && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(inp.value.trim()) ? "Open this mint" : (st ? "No coin found" : "Loading…")));
+    if (!rs.length) list.append(emptyBox(q && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(inp.value.trim()) ? "Abrir este mint" : (st ? "No hay ninguna moneda" : "Cargando…")));
     rs.forEach((c) => list.append(h("button", { class: "row", onclick: () => { S.screen = null; S.stack.pop(); open({ type: "coin", mint: c.mint }); } }, h("div", { class: "grow" }, h("div", { class: "t" }, c.name || c.symbol), h("div", { class: "s" }, (c.symbol || "") + " · " + c.mint.slice(0, 4) + "…" + c.mint.slice(-4))))));
-    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(inp.value.trim()) && !rs.length) list.append(h("button", { class: "row", onclick: () => { S.screen = null; S.stack.pop(); open({ type: "coin", mint: inp.value.trim() }); } }, h("span", null, "Open " + inp.value.trim().slice(0, 8) + "…")));
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(inp.value.trim()) && !rs.length) list.append(h("button", { class: "row", onclick: () => { S.screen = null; S.stack.pop(); open({ type: "coin", mint: inp.value.trim() }); } }, h("span", null, "Abrir " + inp.value.trim().slice(0, 8) + "…")));
   };
   inp.addEventListener("input", fill); fill();
   root.append(h("div", { class: "search" }, inp), list);
@@ -529,7 +622,7 @@ function searchView() {
 function bellView() {
   const st = S.state;
   if (!st) return sk(240, "margin:16px");
-  return st.pushes.length ? h("div", { class: "card list", style: "margin-top:12px" }, st.pushes.map((p) => h("button", { class: "row", onclick: () => p.mint && open({ type: "coin", mint: p.mint }) }, h("div", { class: "grow" }, h("div", { class: "t" }, p.text), h("div", { class: "s" }, "Grok Bot · " + p.time))))) : h("div", { class: "card", style: "margin-top:12px" }, emptyBox("No pushes yet"));
+  return st.pushes.length ? h("div", { class: "card list", style: "margin-top:12px" }, st.pushes.map((p) => h("button", { class: "row", onclick: () => p.mint && open({ type: "coin", mint: p.mint }) }, h("div", { class: "grow" }, h("div", { class: "t" }, p.text), h("div", { class: "s" }, "Grok Bot · " + p.time))))) : h("div", { class: "card", style: "margin-top:12px" }, emptyBox("Aún no hay avisos"));
 }
 
 // ---------- shell
@@ -542,14 +635,14 @@ function render() {
   const t = S.screen ? S.screen.type : S.tab;
   try {
     body = { home: homeView, agents: agentsView, activity: activityView, account: accountView, coin: coinView, auditor: auditorView, report: reportView, search: searchView, bell: bellView }[t]();
-  } catch (e) { body = h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Something went wrong drawing this screen")); console.error(e); }
+  } catch (e) { body = h("div", { class: "card", style: "margin-top:24px" }, emptyBox("Ha fallado el dibujo de esta pantalla")); console.error(e); }
   if (t !== "auditor") A.stop();
   $app.textContent = "";
   $app.append(nav(), errRow(), body, tabs());
   if (S.toast) $app.append(h("div", { class: "toast" }, S.toast));
   S.after.forEach((f) => f());
   const nc = document.getElementById("car"); if (nc) nc.scrollLeft = cl;
-  if (S.focus) { const id = S.focus.startsWith("set-") ? S.focus + (S.focus === "set-analyst" ? "" : "") : "ag-" + S.focus; const el = document.getElementById(id); S.focus = null; if (el) el.scrollIntoView(); else window.scrollTo(0, y); }
+  if (S.focus) { const id = S.focus.startsWith("set-") ? S.focus : "ag-" + S.focus; const el = document.getElementById(id); S.focus = null; if (el) el.scrollIntoView(); else window.scrollTo(0, y); }
   else window.scrollTo(0, y);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) S.due.state = 0; });

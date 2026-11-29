@@ -63,7 +63,7 @@
         const y = top + (H - top - bot) / 2;
         x.beginPath(); x.moveTo(padL, y); x.lineTo(W - padR, y); x.stroke(); x.setLineDash([]);
         x.fillStyle = COL.sec; x.font = "500 15px " + FONT; x.textAlign = "center"; x.textBaseline = "alphabetic";
-        x.fillText("Waiting for the first trade", W / 2, y + 34);
+        x.fillText("Esperando la primera operación", W / 2, y + 34);
         return;
       }
       const ys = yOf(start);
@@ -71,10 +71,11 @@
       if (p.length < 2) return;
       const ta = p[0].t, tb = p[p.length - 1].t, xOf = (t) => padL + (tb === ta ? 0 : (t - ta) / (tb - ta)) * (W - padL - padR);
       const path = () => { x.beginPath(); p.forEach((q, i) => { const X = xOf(q.t), Y = yOf(q.v); i ? x.lineTo(X, Y) : x.moveTo(X, Y); }); };
+      const up = p[p.length - 1].v >= start;
       path(); x.lineTo(xOf(tb), H - bot); x.lineTo(xOf(ta), H - bot); x.closePath();
-      const g = x.createLinearGradient(0, top, 0, H - bot); g.addColorStop(0, "rgba(0,211,90,0.28)"); g.addColorStop(1, "rgba(0,211,90,0)");
+      const g = x.createLinearGradient(0, top, 0, H - bot); g.addColorStop(0, up ? "rgba(0,211,90,0.28)" : "rgba(255,69,58,0.28)"); g.addColorStop(1, up ? "rgba(0,211,90,0)" : "rgba(255,69,58,0)");
       x.fillStyle = g; x.fill();
-      path(); x.strokeStyle = COL.green; x.lineWidth = 2.5; x.lineJoin = "round"; x.lineCap = "round"; x.stroke();
+      path(); x.strokeStyle = up ? COL.green : COL.red; x.lineWidth = 2.5; x.lineJoin = "round"; x.lineCap = "round"; x.stroke();
       // marks: never overlap, a later mark moves up a row
       const placed = [];
       const yAt = (t) => { for (let i = 1; i < p.length; i++) if (t <= p[i].t) { const a = p[i - 1], b = p[i], f = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t); return yOf(a.v + (b.v - a.v) * f); } return yOf(p[p.length - 1].v); };
@@ -123,7 +124,7 @@
     if (d.riskLine) {
       const y = yOf(d.riskLine);
       x.strokeStyle = COL.orange; x.lineWidth = 1.5; x.setLineDash([6, 4]); x.beginPath(); x.moveTo(padL, y); x.lineTo(W - padR + 4, y); x.stroke(); x.setLineDash([]);
-      const pl = pill(x, 0, 0, "Risk trailing stop", COL.orange); pl.draw(padL + 4, Math.min(y + 4, top + ph - pl.h), 1);
+      const pl = pill(x, 0, 0, "Stop dinámico de Risk", COL.orange); pl.draw(padL + 4, Math.min(y + 4, top + ph - pl.h), 1);
       x.fillStyle = COL.orange; x.font = "600 11px " + FONT; x.textAlign = "left"; x.fillText(fmtP(d.riskLine), W - padR + 8, y);
     }
     return true;
