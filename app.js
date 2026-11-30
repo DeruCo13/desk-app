@@ -1,9 +1,9 @@
 "use strict";
 const CFG = window.DESK_CONFIG, LS = window.localStorage, $app = document.getElementById("app");
 const QS = new URLSearchParams(location.search);
-const LOCAL = QS.get("local"), FAIL = QS.get("fail"), DELAY = +QS.get("delay") || 0;
+const LOCAL = QS.get("local"), FAIL = QS.get("fail"), DELAY = +QS.get("delay") || 0, PANE = QS.get("pane");
 const S = { state: null, charts: {}, range: "LIVE", activity: null, actAll: null, actShown: 30, coins: {}, coinErr: {}, err: null, lastOk: 0, nextRetry: 0,
-  tab: "home", screen: null, stack: [], loading: true, report: null, rate: null, delayed: false, focus: null, okOnce: false, toast: null, q: "", actFilter: "all", pushHint: null };
+  tab: "home", screen: null, stack: [], loading: true, report: null, rate: null, delayed: false, focus: null, okOnce: false, toast: null, q: "", actFilter: "all", pushHint: null, deskPane: (PANE === "ring" || PANE === "office") ? PANE : "office" };
 const reduce = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 // ---------- helpers. Coin names come from outside: text nodes only, and only links on the FOMO host (checked in safeUrl)
@@ -400,6 +400,7 @@ function paintFresh() {
   const e = document.getElementById("fresh"); if (!e) return;
   e.className = freshClass();
   const lab = e.querySelector(".flab"); if (lab) lab.textContent = freshText();
+  const c = document.getElementById("livemin"); if (c) c.textContent = liveClockText(S.state);
 }
 function freshBtn() {
   return h("button", { class: freshClass(), id: "fresh", onclick: () => { S.due.state = 0; tick(); } },
@@ -465,6 +466,161 @@ function agentCard(a) {
   card.append(bigEl, body, foot);
   return card;
 }
+
+const CORE_AGENTS = ["scanner", "auditor", "analyst", "executor", "risk"];
+const AICO = {
+  scanner: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
+  auditor: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 5 3 8 7 9 4-1 7-4 7-9V6z"/></svg>',
+  analyst: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M8 12h8M12 8v8"/></svg>',
+  executor: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  risk: '<svg viewBox="0 0 24 24"><path d="M12 4 4 20h16L12 4z"/></svg>'
+};
+const KIND_L = { bought: "compra", sold: "venta", stopped: "stop", rejected: "rechazo" };
+const DOTPAL = ["#64d2ff", "#ff9f0a", "#bf5af2", "#00d35a", "#ff6b9a", "#0a84ff", "#ffd60a", "#ac8e68"];
+function coinHue(mint) {
+  if (!mint) return null;
+  let h = 0;
+  for (let i = 0; i < mint.length; i++) h = (h * 33 + mint.charCodeAt(i)) >>> 0;
+  return DOTPAL[h % DOTPAL.length];
+}
+function madridParts(ms) {
+  const o = {};
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
+    .formatToParts(new Date(ms)).forEach((p) => { o[p.type] = p.value; });
+  return o;
+}
+function atMadrid(y, m, d, hh, mm) {
+  const want = Date.UTC(y, m - 1, d, hh, mm);
+  let guess = Date.UTC(y, m - 1, d, hh - 1, mm);
+  for (let i = 0; i < 8; i++) {
+    const q = madridParts(guess);
+    const got = Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour, +q.minute, +q.second);
+    const diff = want - got;
+    if (Math.abs(diff) < 1000) return guess;
+    guess += diff;
+  }
+  return guess;
+}
+function sessionStartMs(st) {
+  if (!st) return null;
+  const raw = st.settings && st.settings["desk.report_time"] && st.settings["desk.report_time"].value;
+  const parts = String(raw || "08:00").split(":");
+  const rh = +parts[0], rm = +parts[1] || 0;
+  const now = (st.ts || Date.now() / 1000) * 1000;
+  const p = madridParts(now);
+  let start = atMadrid(+p.year, +p.month, +p.day, rh, rm);
+  if (start > now + 1000) {
+    const yst = madridParts(now - 36 * 3600 * 1000);
+    start = atMadrid(+yst.year, +yst.month, +yst.day, rh, rm);
+  }
+  return start;
+}
+function clockMs(st) {
+  const t = st && st.ts ? st.ts * 1000 : Date.now();
+  if (Math.abs(Date.now() - t) > 36 * 3600 * 1000) return t; // testdata / replay: use the snapshot clock
+  return Date.now();
+}
+function liveClockText(st) {
+  const start = sessionStartMs(st);
+  if (start == null) return "En vivo";
+  const sec = Math.max(0, Math.round((clockMs(st) - start) / 1000));
+  if (sec < 60) return "En vivo · " + sec + " s";
+  if (sec < 3600) return "En vivo · " + Math.floor(sec / 60) + " min";
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return "En vivo · " + h + " h" + (m ? " " + m + " min" : "");
+}
+function sessionRangeText(st) {
+  const start = sessionStartMs(st);
+  if (start == null) return "";
+  const a = madridParts(start), b = madridParts((st.ts || Date.now() / 1000) * 1000);
+  const pad = (x) => String(x).padStart(2, "0");
+  return pad(a.hour) + ":" + pad(a.minute) + " → " + pad(b.hour) + ":" + pad(b.minute);
+}
+function nightWL(st) {
+  const rows = (S.actAll || S.activity || (st && st.activity) || []);
+  let w = 0, l = 0;
+  rows.forEach((r) => { if (r.kind === "sold") w++; else if (r.kind === "stopped") l++; });
+  return { w, l };
+}
+function agentCoin(a) {
+  const c = (a && a.card) || {};
+  if (a.name === "scanner" && c.waiting && c.waiting[0]) return c.waiting[0];
+  if (a.name === "auditor" && c.current) return c.current;
+  if (a.name === "analyst" && c.ring) return c.ring;
+  if (a.name === "executor") return (c.bar && c.bar.mint && c.bar) || c.last || null;
+  if (a.name === "risk") {
+    const w = (c.watching && c.watching[0]) || ((S.state && S.state.positions) || []).find((p) => !p.status || p.status === "open");
+    return w || null;
+  }
+  return null;
+}
+function lineTone(a) {
+  const st = workerStatus(a), c = a.card || {}, n = a.name;
+  if (st === "stalled") return "";
+  if (n === "auditor" && c.current && (c.current.status === "rejected" || c.current.reason) && !c.running) return "bad";
+  if (n === "analyst" && c.ring && c.ring.status && c.ring.status !== "pass") return "bad";
+  if (n === "executor" && c.bar && (c.bar.status === "skipped" || c.bar.status === "rejected")) return "bad";
+  if (n === "risk") {
+    const w = (c.watching && c.watching[0]) || ((S.state && S.state.positions) || []).find((p) => !p.status || p.status === "open");
+    if (w && w.pct != null && w.pct < 0) return "bad";
+    if (w && w.pct != null && w.pct >= 0) return "ok";
+    if (c.last_exit) return /stop/i.test(c.last_exit) ? "bad" : "ok";
+  }
+  if (n === "analyst" && c.ring && c.ring.status === "pass") return "ok";
+  if (st === "active" && (c.running || (c.bar && c.bar.status === "executing") || (c.waiting && c.waiting.length))) return "work";
+  return "";
+}
+function statusLine(a) {
+  const c = a.card || {}, n = a.name, st = workerStatus(a);
+  if (st === "paused") return n === "shadow" && c.enabled === false ? "Motor apagado" : "Pausado";
+  if (st === "stalled") return "Sin pulso desde " + (a.heartbeat ? ago(a.heartbeat) : "nunca");
+  if (n === "scanner") {
+    const w = c.waiting || [];
+    if (w.length) return "Revisando " + w.length + " en sala: " + w.slice(0, 2).map((x) => x.name || "moneda").join(", ") + (w.length > 2 ? "…" : "");
+    return c.ws === false ? "Websocket desconectado" : "Escuchando graduaciones";
+  }
+  if (n === "auditor") {
+    const cur = c.current;
+    if (c.running && cur) return "Desmontando " + (cur.name || "una moneda") + "…";
+    if (cur && (cur.status === "rejected" || cur.reason)) return "Descartada " + (cur.name || "moneda") + (cur.reason ? " — " + cur.reason : "");
+    if (cur && (cur.status === "passed" || cur.status === "cleared")) return (cur.name || "Moneda") + " — despejada 8/8";
+    return "A la espera";
+  }
+  if (n === "analyst") {
+    const r = c.ring;
+    if (!r) return "A la espera · modo " + (c.mode || "—");
+    const score = r.score != null ? "Puntuación " + r.score : "Puntuación";
+    if (r.status === "pass") return score + " — pinta bien" + (r.reason ? " · " + r.reason : "");
+    return score + " — no pasa" + (r.reason ? " · " + r.reason : "");
+  }
+  if (n === "executor") {
+    const b = c.bar, l = c.last;
+    if (b && b.status === "executing") return "Ejecutando " + (b.name || "ticket") + "…";
+    if (b && (b.status === "skipped" || b.status === "rejected")) return "Omitida " + (b.name || "moneda") + (b.reason ? " — " + b.reason : "");
+    if (l) return "Comprada " + (l.name || "moneda") + " · " + usd(l.size) + " (" + Math.round(l.pct) + " %)";
+    return "Esperando una señal";
+  }
+  if (n === "risk") {
+    const w = (c.watching && c.watching.length ? c.watching : (S.state && S.state.positions) || []).filter((p) => !p.status || p.status === "open");
+    if (w.length) {
+      const p = w[0];
+      const trail = p.trail_active ? "trailing stop " : "vigilando ";
+      return trail + (p.name || "moneda") + " " + sgn(p.pct, 1) + (w.length > 1 ? " · +" + (w.length - 1) : "");
+    }
+    return c.last_exit ? "Nada abierta · última: " + c.last_exit : "Nada que vigilar";
+  }
+  return doingText(a);
+}
+function coreAgents(st) {
+  return workersOf(st).filter((a) => CORE_AGENTS.includes(a.name));
+}
+function artAgents(st) {
+  return coreAgents(st).map((a) => ({
+    name: a.name, nick: nickOf(a.name), color: colOf(a.name),
+    status: workerStatus(a), statusLabel: STATUS_L[workerStatus(a)]
+  }));
+}
+
 function posRow(p) {
   const pct = p.pct != null ? p.pct : 0, up = pct >= 0;
   const pnl = p.size != null ? p.size * pct / 100 : null;
@@ -474,16 +630,28 @@ function posRow(p) {
 }
 function homeView() {
   const st = S.state;
-  if (!st) return h("div", null, h("div", { class: "hero" }, sk(66, "width:62%;margin:6px 0 8px"), sk(30, "width:40%")), sk(230, "margin:8px 16px"), sk(44, "margin:0 16px"), sk(56, "margin:12px 16px"), sk(200, "margin:26px 16px 0;border-radius:22px"));
-  const root = h("div");
+  if (!st) return h("div", null, h("div", { class: "sess" }, sk(56, "width:70%;margin:6px 0 8px"), sk(28, "width:50%")), sk(160, "margin:8px 16px"), sk(64, "margin:8px 16px"), sk(64, "margin:8px 16px"), sk(120, "margin:12px 16px;border-radius:16px"));
+  const start = st.start_balance, bal = st.balance, pnl = (start != null && bal != null) ? (bal - start) : null;
+  const up = pnl == null ? true : pnl >= 0;
+  const openPos = (st.positions || []).filter((p) => !p.status || p.status === "open");
+  const wl = nightWL(st);
+  const path = sessionRangeText(st);
   ODO.set(usd(st.balance));
-  root.append(h("div", { class: "hero" },
-    h("div", { class: "balrow" }, ODO.el, st.mode === "PAPER" ? h("span", { class: "pill paper" }, "PAPER") : null),
-    h("div", { class: "subrow" }, h("span", { class: st.today_pct >= 0 ? "green" : "red" }, sgn(st.today_pct)), h("span", { class: "sec", style: "font-weight:500" }, "hoy"),
-      h("span", { class: "pill mult" + (st.multiplier < 1 ? " neg" : "") }, st.multiplier.toFixed(2) + "×"))));
+  const root = h("div");
+  root.append(h("div", { class: "sess" },
+    h("div", { class: "topmeta" },
+      h("div", { class: "liveclk" }, h("span", { class: "pulse", "aria-hidden": "true" }), h("span", { id: "livemin" }, liveClockText(st))),
+      st.mode === "PAPER" ? h("span", { class: "pill paper" }, "PAPER") : h("span", { class: "pill" }, st.mode || "")),
+    h("div", { class: "kicker" }, "Saldo de la sesión"),
+    h("div", { class: "balrow" }, ODO.el),
+    h("div", { class: "delta" },
+      pnl == null ? null : h("span", { class: up ? "up" : "dn" }, (up ? "▲ " : "▼ ") + chg(pnl) + "  " + sgn(st.today_pct)),
+      h("span", { class: "pill mult track" + (st.multiplier < 1 ? " neg" : "") }, "1,00× → " + String(st.multiplier.toFixed(2)).replace(".", ",") + "×"),
+      h("span", { class: "wl" }, wl.w + "W · " + wl.l + "L" + (openPos.length ? " · " + openPos.length + (openPos.length === 1 ? " abierta" : " abiertas") : ""))),
+    start != null ? h("div", { class: "path" }, usd(start) + " → " + usd(bal) + (path ? " · " + path : "")) : null));
   const wrap = h("div", { class: "chartwrap" });
   const ch = S.charts[S.range];
-  if (ch) { const cv = h("canvas"); wrap.append(cv); S.after.push(() => Charts.line(cv, ch, "home-" + S.range)); } else wrap.append(sk(230, "margin:0 16px"));
+  if (ch) { const cv = h("canvas"); wrap.append(cv); S.after.push(() => Charts.line(cv, ch, "home-" + S.range)); } else wrap.append(sk(180, "margin:0 16px"));
   root.append(wrap, h("div", { class: "ranges" }, ["LIVE", "1H", "4H", "1D", "1W", "ALL"].map((r) => h("button", { class: r === S.range ? "on" : "", onclick: () => { S.range = r; if (r !== "LIVE" && !S.charts[r]) loadRange(r); render(); } }, r))));
   root.append(h("div", { class: "snap" },
     h("div", { class: "cell" }, h("div", { class: "k" }, "Libre"), h("div", { class: "v" }, usd(st.free))),
@@ -494,16 +662,52 @@ function homeView() {
   const openLab = lim.max_open ? ((lim.open || 0) + " / " + lim.max_open + " abiertas") : null;
   if (lossLab || openLab) root.append(h("div", { class: "limline" }, [lossLab, openLab].filter(Boolean).join(" · ")));
   root.append(freshBtn());
-  const openPos = (st.positions || []).filter((p) => !p.status || p.status === "open");
+
+  const pane = S.deskPane === "ring" ? "ring" : "office";
+  const onOpen = (name) => { S.focus = name; go("agents"); };
+  const arts = artAgents(st);
+  const nRun = arts.filter((a) => a.status === "active").length;
+  const banner = (st.mode || "PAPER") + " · " + openPos.length + " ABIERTAS · " + wl.w + "W " + wl.l + "L · " + nRun + " EN MARCHA";
+  root.append(h("div", { class: "deskswitch", role: "tablist", "aria-label": "Vista de agentes" },
+    h("button", { class: pane === "office" ? "on" : "", "aria-pressed": pane === "office", onclick: () => { S.deskPane = "office"; render(); } }, "Oficina"),
+    h("button", { class: pane === "ring" ? "on" : "", "aria-pressed": pane === "ring", onclick: () => { S.deskPane = "ring"; render(); } }, "Anillo")));
+  const stage = h("div", { class: "deskpane" });
+  if (window.DeskArt) {
+    stage.append(pane === "ring"
+      ? DeskArt.ring(arts, { title: "DESK", sub: (st.mode || "PAPER") + " · " + nRun + " en marcha" }, onOpen)
+      : DeskArt.office(arts, banner, onOpen));
+  }
+  root.append(stage);
+
+  coreAgents(st).forEach((a) => {
+    const stt = workerStatus(a), coin = agentCoin(a), tone = lineTone(a);
+    const hue = coinHue(coin && (coin.mint || coin.address));
+    root.append(h("button", { class: "liveag " + stt, onclick: () => { S.focus = a.name; go("agents"); } },
+      h("div", { class: "ic", style: "background:" + colOf(a.name) + "22;color:" + colOf(a.name), html: AICO[a.name] || "" }),
+      h("div", { class: "grow" },
+        h("div", { class: "who" }, h("span", { class: "nm", style: "color:" + colOf(a.name) }, nickOf(a.name)), h("span", { class: "role" }, fnOf(a.name)), h("span", { class: "stpill " + stt }, STATUS_L[stt])),
+        h("div", { class: "line " + tone }, hue ? h("span", { class: "cdot", style: "background:" + hue, title: coin && coin.name || "" }) : null, statusLine(a)))));
+  });
+
   if (openPos.length) {
     root.append(h("div", { class: "shrow" }, h("h2", null, openPos.length === 1 ? "Posición abierta" : "Posiciones abiertas")));
     root.append(h("div", { class: "card list poslist" }, openPos.map(posRow)));
   }
-  const ws = workersOf(st);
-  const run = ws.filter((a) => workerStatus(a) === "active").length;
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Agentes · " + run + " en marcha"), h("button", { onclick: () => go("agents") }, "Ver")), workStrip());
-  root.append(h("div", { class: "shrow" }, h("h2", null, "Actividad"), h("button", { onclick: () => go("activity") }, "Ver todo")));
-  root.append(S.activity && S.activity.length ? h("div", { class: "card list" }, S.activity.slice(0, 5).map(actRow)) : h("div", { class: "card" }, emptyBox("Nada todavía esta noche")));
+
+  const rows = S.activity || st.activity || [];
+  const log = h("div", { class: "desklog" },
+    h("div", { class: "loghd" }, h("span", { html: "<b>$</b> tail -f noche.log" }), h("span", null, rows.length ? (rows.length + (rows.length === 1 ? " línea" : " líneas")) : "vacío")));
+  if (!rows.length) log.append(h("div", { class: "empty" }, "Nada todavía esta noche"));
+  else rows.slice(0, 12).forEach((r) => {
+    const hue = coinHue(r.mint);
+    log.append(h("button", { class: "logrow", onclick: r.mint ? opens(r) : null },
+      h("span", { class: "tm" }, r.time || hm(r.ts)),
+      hue ? h("span", { class: "cdot", style: "background:" + hue + ";margin-top:8px" }) : h("span", { class: "cdot", style: "background:transparent;box-shadow:none" }),
+      h("span", { class: "kindpill " + (r.kind || "") }, KIND_L[r.kind] || r.kind || ""),
+      h("div", { class: "msg" }, h("div", { class: "ttl" }, trAct(r.title)), r.subtitle || r.value ? h("div", { class: "sub" }, trAct(r.subtitle || "") + (r.value ? " · " + trAct(r.value) : "")) : null)));
+  });
+  if (rows.length) log.append(h("button", { class: "more", style: "margin:8px 12px 12px;width:calc(100% - 24px)", onclick: () => go("activity") }, "Ver toda la actividad"));
+  root.append(log);
   return root;
 }
 

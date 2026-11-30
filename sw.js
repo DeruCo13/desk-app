@@ -1,7 +1,7 @@
 // Service worker: web push + network-first cache of the app shell.
 // A new deploy bumps ?v= and this cache name, so a stale shell is not pinned.
-const CACHE = "desk-shell-20261129c";
-const SHELL = ["./", "index.html", "app.css", "app.js", "chart.js", "config.js", "manifest.json",
+const CACHE = "desk-shell-20261130a";
+const SHELL = ["./", "index.html", "app.css", "desk.css", "app.js", "desk-view.js", "chart.js", "config.js", "manifest.json",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "icons/icon-maskable-192.png", "icons/icon-maskable-512.png", "vapid_public.txt"];
 

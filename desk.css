@@ -1,0 +1,59 @@
+/* Live desk home: session header, pixel office, agent ring, agent cards, event log.
+   Original art (CSS/SVG). No third-party logos or assets. */
+.sess{padding:10px 16px 6px}
+.sess .topmeta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
+.sess .liveclk{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--sec)}
+.sess .liveclk .pulse{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(0,211,90,.6)}
+.sess .kicker{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ter);margin:8px 0 2px}
+.sess .balrow{min-height:56px}
+.sess .odo{font-size:clamp(40px,13.6vw,58px)}
+.sess .delta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;min-height:32px;margin-top:2px}
+.sess .delta .up{color:var(--green);font-weight:700;font-size:16px}
+.sess .delta .dn{color:var(--red);font-weight:700;font-size:16px}
+.sess .wl{font-size:13px;font-weight:600;color:var(--sec)}
+.sess .path{font-size:12px;color:var(--ter);font-weight:500;margin-top:4px}
+.pill.mult.track{background:rgba(0,211,90,.16);color:var(--green);font-size:13px;height:26px;letter-spacing:0}
+.pill.mult.track.neg{background:rgba(255,69,58,.16);color:var(--red)}
+
+.deskpane{margin:8px 16px 10px;background:#12101c;border:1px solid rgba(140,120,255,.22);border-radius:18px;overflow:hidden;position:relative}
+.deskpane svg{display:block;width:100%;height:auto}
+.deskswitch{display:flex;gap:6px;padding:0 16px 8px}
+.deskswitch button{height:32px;padding:0 12px;border-radius:16px;background:var(--c2);color:var(--sec);font-size:13px;font-weight:600}
+.deskswitch button.on{background:#fff;color:#000}
+.officeg{cursor:pointer}
+.officeg:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.agentbob{transform-box:fill-box;transform-origin:center bottom;animation:deskbob 1.4s ease-in-out infinite}
+.scanline{animation:scanfade 1.2s ease-in-out infinite}
+@keyframes deskbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes scanfade{0%,100%{opacity:.45}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .agentbob,.scanline,.sess .liveclk .pulse{animation:none}
+}
+
+.liveag{display:flex;align-items:flex-start;gap:12px;width:calc(100% - 32px);margin:0 16px 8px;padding:12px 14px;border-radius:16px;background:var(--c1);text-align:left}
+.liveag .ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.liveag .ic svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.liveag .who{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.liveag .nm{font-size:16px;font-weight:700}
+.liveag .role{font-size:12px;font-weight:600;color:var(--ter)}
+.liveag .line{margin-top:4px;font-size:14px;line-height:1.35;color:var(--tx);display:flex;align-items:flex-start;gap:6px}
+.liveag .line.ok{color:var(--green)}
+.liveag .line.bad{color:var(--red)}
+.liveag .line.work{color:var(--cyan)}
+.cdot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;box-shadow:0 0 0 2px rgba(255,255,255,.08)}
+.liveag.stalled{opacity:.78}
+
+.desklog{margin:0 16px 16px;background:#0e0e12;border-radius:16px;overflow:hidden;border:1px solid var(--sep)}
+.desklog .loghd{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 8px;font:600 12px var(--mono);color:var(--sec)}
+.desklog .loghd b{color:#c8ff6a;font-weight:600}
+.logrow{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px 14px;text-align:left;min-height:40px}
+.logrow+.logrow{border-top:1px solid rgba(84,84,88,.35)}
+.logrow .tm{font:500 11px var(--mono);color:var(--ter);width:36px;flex:none;padding-top:4px}
+.logrow .msg{flex:1;min-width:0;font-size:13px;line-height:1.35}
+.logrow .msg .ttl{font-weight:600}
+.logrow .msg .sub{color:var(--sec);font-size:12px}
+.kindpill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:10px;font:700 10px/20px var(--mono);letter-spacing:.02em;flex:none;margin-top:2px;text-transform:uppercase}
+.kindpill.bought{background:rgba(10,132,255,.2);color:var(--cyan)}
+.kindpill.sold{background:rgba(0,211,90,.18);color:var(--green)}
+.kindpill.stopped{background:rgba(255,69,58,.18);color:var(--red)}
+.kindpill.rejected{background:rgba(142,142,147,.2);color:var(--sec)}
